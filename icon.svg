@@ -1,6 +1,25 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-<rect width="512" height="512" rx="104" fill="#050403"/>
-<path d="M256 70c-18 74-91 112-91 203 0 59 39 105 91 105s91-46 91-105c0-45-26-80-49-112 2 42-13 64-31 78 7-55-7-111-11-169Z" fill="#b96b35"/>
-<path d="M256 226c-9 38-48 60-48 105 0 32 21 57 48 57s48-25 48-57c0-25-14-43-26-60 1 23-7 35-16 43 4-30-4-60-6-88Z" fill="#f0c078"/>
-<path d="M112 420h288" stroke="#8b5937" stroke-width="12" stroke-linecap="round"/>
+<defs>
+ <linearGradient id="metal" x2="0" y2="1"><stop stop-color="#f0ece4"/><stop offset=".42" stop-color="#73777e"/><stop offset=".72" stop-color="#252831"/><stop offset="1" stop-color="#aeb0b2"/></linearGradient>
+ <linearGradient id="red" x2="0" y2="1"><stop stop-color="#8e1027"/><stop offset="1" stop-color="#21070d"/></linearGradient>
+ <radialGradient id="fire"><stop stop-color="#ffbd62"/><stop offset=".45" stop-color="#bd3d16"/><stop offset="1" stop-color="#290806" stop-opacity="0"/></radialGradient>
+ <filter id="shadow"><feGaussianBlur stdDeviation="5"/></filter>
+</defs>
+<rect width="512" height="512" rx="86" fill="#050403"/>
+<path d="M70 176Q24 142 22 102q42 28 84 20Q61 83 68 52q49 48 112 47L256 68l76 31q63 1 112-47 7 31-38 70 42 8 84-20-2 40-48 74l-15 211H85Z" fill="#11131a" stroke="#747982" stroke-width="8"/>
+<path d="M102 145Q72 196 99 365l55 68 28-74-23-174Z" fill="url(#red)"/>
+<path d="M410 145q30 51 3 220l-55 68-28-74 23-174Z" fill="url(#red)"/>
+<path d="M145 142Q256 92 367 142l-17 239q-94 89-188 0Z" fill="url(#red)" stroke="#a5a6aa" stroke-width="7"/>
+<path d="M150 146 115 110l-48 8 54 42-35 7 52 27M362 146l35-36 48 8-54 42 35 7-52 27" fill="none" stroke="url(#metal)" stroke-width="12" stroke-linecap="round"/>
+<path d="M256 34 274 91 256 113 238 91Z" fill="url(#metal)" stroke="#11131a" stroke-width="5"/>
+<circle cx="256" cy="139" r="47" fill="#090a0d" stroke="url(#metal)" stroke-width="9"/>
+<path d="M256 108q-22 26 0 58 22-32 0-58m-19 26 19 10 19-10" fill="none" stroke="#c5c7ca" stroke-width="7" stroke-linecap="round"/>
+<path d="M50 200q50 5 83 58-42-20-70-10 47 23 65 64-54-23-86-70Zm412 0q-50 5-83 58 42-20 70-10-47 23-65 64 54-23 86-70Z" fill="#171b23" stroke="url(#metal)" stroke-width="7"/>
+<path d="M105 350q-10 58 40 90l-5-50 28 29 3-63m236-6q10 58-40 90l5-50-28 29-3-63" fill="#151820" stroke="#777c84" stroke-width="6"/>
+<ellipse cx="256" cy="389" rx="132" ry="68" fill="url(#fire)" opacity=".85"/>
+<path d="M137 405q22-42 44 0 19-61 43-5 29-67 51-2 30-54 48 7 24-38 51 0" fill="none" stroke="#e45a24" stroke-width="7" stroke-linecap="round"/>
+<path d="M256 410 274 463 256 448 238 463Z" fill="url(#metal)" stroke="#171820" stroke-width="5"/>
+<text x="256" y="263" text-anchor="middle" font-family="Georgia,serif" font-size="42" font-weight="bold" letter-spacing="2" fill="#e1e0dc" stroke="#171820" stroke-width="2" paint-order="stroke">CINZAS DE</text>
+<text x="256" y="319" text-anchor="middle" font-family="Georgia,serif" font-size="49" font-weight="bold" letter-spacing="1" fill="#e1e0dc" stroke="#171820" stroke-width="3" paint-order="stroke">VALDORIA</text>
+<path d="M130 337h252" stroke="#9a7c68" stroke-width="2" opacity=".8"/>
 </svg>
