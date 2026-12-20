@@ -1,0 +1,380 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Cinzas de Valdoria</title>
+<style>
+  html, body { margin:0; padding:0; background:#050403; height:100%; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; font-family: Georgia, serif; }
+  canvas { display:block; width:100vw; height:100vh; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<script>
+const cv = document.getElementById('c');
+const ctx = cv.getContext('2d');
+let W, H, DPR;
+function resize(){
+  DPR = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W*DPR; cv.height = H*DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+}
+window.addEventListener('resize', resize); resize();
+
+// ---------- Estado do jogo ----------
+const WORLD = 2400;
+const player = { x: WORLD/2, y: WORLD/2, r: 16, speed: 170, hp: 100, hpMax: 100, mp: 60, mpMax: 60, tx: null, ty: null, face: 0, atkCd: 0, dead: false };
+const monsters = [];
+const shots = [];
+const fx = [];
+const loot = [];
+let kills = 0;
+let time = 0;
+
+function rand(a,b){ return a + Math.random()*(b-a); }
+
+function spawnMonster(){
+  const ang = Math.random()*Math.PI*2;
+  const d = rand(450, 800);
+  const big = Math.random() < 0.12;
+  monsters.push({
+    x: Math.max(40, Math.min(WORLD-40, player.x + Math.cos(ang)*d)),
+    y: Math.max(40, Math.min(WORLD-40, player.y + Math.sin(ang)*d)),
+    r: big ? 30 : 16,
+    hp: big ? 120 : 30, hpMax: big ? 120 : 30,
+    speed: big ? 55 : 80,
+    dmg: big ? 18 : 7,
+    cd: 0, big, flash: 0
+  });
+}
+for(let i=0;i<10;i++) spawnMonster();
+
+// ---------- Cenario (pedras e lapides geradas uma vez) ----------
+const props = [];
+for(let i=0;i<140;i++){
+  props.push({ x: rand(0,WORLD), y: rand(0,WORLD), t: Math.random()<0.5 ? 'stone':'grave', s: rand(0.7,1.4) });
+}
+
+// ---------- Controles de toque ----------
+let camX = 0, camY = 0;
+let holding = false;
+const skills = [
+  { name:'Chama', cost:8, cd:0.35, key:'1', color:'#ff9a2e' },
+  { name:'Rajada', cost:25, cd:1.6, key:'2', color:'#ffd35a' }
+];
+const skillCd = [0,0];
+const btns = [];
+function layoutButtons(){
+  btns.length = 0;
+  const R = Math.min(W,H)*0.09 + 14;
+  btns.push({ i:0, x: W - R*1.6, y: H - R*2.1, r: R });
+  btns.push({ i:1, x: W - R*3.6, y: H - R*1.5, r: R*0.85 });
+  btns.push({ i:-1, x: W - R*1.4, y: H - R*4.1, r: R*0.7 }); // pocao
+}
+layoutButtons(); window.addEventListener('resize', layoutButtons);
+let potions = 3;
+
+function hitBtn(px,py){
+  for(const b of btns){ if(Math.hypot(px-b.x, py-b.y) <= b.r) return b; }
+  return null;
+}
+function screenToWorld(px,py){ return { x: px + camX, y: py + camY }; }
+
+function useSkill(i){
+  if(player.dead) return;
+  if(i === -1){
+    if(potions>0 && player.hp<player.hpMax){ potions--; player.hp = Math.min(player.hpMax, player.hp+45); fx.push({x:player.x,y:player.y,r:10,life:0.5,t:'heal'}); }
+    return;
+  }
+  const s = skills[i];
+  if(skillCd[i]>0 || player.mp < s.cost) return;
+  player.mp -= s.cost; skillCd[i] = s.cd;
+  // mira no monstro mais perto
+  let tgt = null, best = 1e9;
+  for(const m of monsters){ const d = Math.hypot(m.x-player.x, m.y-player.y); if(d<best){best=d; tgt=m;} }
+  let ang = player.face;
+  if(tgt) ang = Math.atan2(tgt.y-player.y, tgt.x-player.x);
+  player.face = ang;
+  if(i===0){
+    shots.push({ x:player.x, y:player.y, vx:Math.cos(ang)*520, vy:Math.sin(ang)*520, dmg:22, life:0.9, r:7, color:s.color });
+  } else {
+    for(let k=-3;k<=3;k++){
+      const a = ang + k*0.16;
+      shots.push({ x:player.x, y:player.y, vx:Math.cos(a)*460, vy:Math.sin(a)*460, dmg:18, life:0.8, r:6, color:s.color });
+    }
+  }
+}
+
+function onDown(px,py){
+  const b = hitBtn(px,py);
+  if(b){ useSkill(b.i); return; }
+  holding = true;
+  const w = screenToWorld(px,py); player.tx = w.x; player.ty = w.y;
+}
+function onMove(px,py){
+  if(!holding) return;
+  const w = screenToWorld(px,py); player.tx = w.x; player.ty = w.y;
+}
+function onUp(){ holding = false; }
+
+cv.addEventListener('touchstart', e=>{ e.preventDefault(); for(const t of e.changedTouches) onDown(t.clientX,t.clientY); }, {passive:false});
+cv.addEventListener('touchmove', e=>{ e.preventDefault(); for(const t of e.changedTouches) onMove(t.clientX,t.clientY); }, {passive:false});
+cv.addEventListener('touchend', e=>{ e.preventDefault(); onUp(); }, {passive:false});
+cv.addEventListener('mousedown', e=>onDown(e.clientX,e.clientY));
+cv.addEventListener('mousemove', e=>onMove(e.clientX,e.clientY));
+window.addEventListener('mouseup', onUp);
+window.addEventListener('keydown', e=>{ if(e.key==='1') useSkill(0); if(e.key==='2') useSkill(1); if(e.key==='q') useSkill(-1); if(e.key==='r' && player.dead) restart(); });
+
+function restart(){
+  player.x=WORLD/2; player.y=WORLD/2; player.hp=player.hpMax; player.mp=player.mpMax; player.dead=false; player.tx=null;
+  monsters.length=0; shots.length=0; loot.length=0; kills=0; potions=3;
+  for(let i=0;i<10;i++) spawnMonster();
+}
+cv.addEventListener('click', ()=>{ if(player.dead) restart(); });
+
+// ---------- Atualizacao ----------
+let last = performance.now();
+let spawnT = 0;
+function update(dt){
+  time += dt;
+  if(player.dead) return;
+  // mana e cooldowns
+  player.mp = Math.min(player.mpMax, player.mp + 7*dt);
+  for(let i=0;i<skillCd.length;i++) skillCd[i] = Math.max(0, skillCd[i]-dt);
+
+  // mover
+  if(player.tx !== null){
+    const dx = player.tx - player.x, dy = player.ty - player.y;
+    const d = Math.hypot(dx,dy);
+    if(d > 6){
+      player.x += dx/d*player.speed*dt; player.y += dy/d*player.speed*dt;
+      player.face = Math.atan2(dy,dx);
+    } else if(!holding){ player.tx = null; }
+  }
+  player.x = Math.max(20, Math.min(WORLD-20, player.x));
+  player.y = Math.max(20, Math.min(WORLD-20, player.y));
+
+  // tiros
+  for(let i=shots.length-1;i>=0;i--){
+    const s = shots[i];
+    s.x += s.vx*dt; s.y += s.vy*dt; s.life -= dt;
+    let gone = s.life <= 0;
+    for(const m of monsters){
+      if(Math.hypot(m.x-s.x, m.y-s.y) < m.r + s.r){
+        m.hp -= s.dmg; m.flash = 0.12; gone = true;
+        fx.push({x:s.x,y:s.y,r:6,life:0.25,t:'spark'});
+        break;
+      }
+    }
+    if(gone) shots.splice(i,1);
+  }
+
+  // monstros
+  for(let i=monsters.length-1;i>=0;i--){
+    const m = monsters[i];
+    m.flash = Math.max(0, m.flash-dt); m.cd = Math.max(0, m.cd-dt);
+    const dx = player.x-m.x, dy = player.y-m.y, d = Math.hypot(dx,dy);
+    if(d > m.r + player.r - 4){ m.x += dx/d*m.speed*dt; m.y += dy/d*m.speed*dt; }
+    else if(m.cd <= 0){ player.hp -= m.dmg; m.cd = 0.9; fx.push({x:player.x,y:player.y,r:8,life:0.3,t:'hit'}); }
+    if(m.hp <= 0){
+      kills++;
+      fx.push({x:m.x,y:m.y,r:m.r,life:0.4,t:'die'});
+      if(Math.random() < (m.big?0.9:0.25)) loot.push({x:m.x,y:m.y,t: Math.random()<0.5?'pot':'mana'});
+      monsters.splice(i,1);
+    }
+  }
+  spawnT += dt;
+  if(spawnT > 2.2 && monsters.length < 18){ spawnT = 0; spawnMonster(); }
+
+  // loot
+  for(let i=loot.length-1;i>=0;i--){
+    const l = loot[i];
+    if(Math.hypot(l.x-player.x,l.y-player.y) < 28){
+      if(l.t==='pot') potions = Math.min(9, potions+1); else player.mp = Math.min(player.mpMax, player.mp+30);
+      loot.splice(i,1);
+    }
+  }
+
+  // efeitos
+  for(let i=fx.length-1;i>=0;i--){ fx[i].life -= dt; if(fx[i].life<=0) fx.splice(i,1); }
+
+  if(player.hp <= 0){ player.hp = 0; player.dead = true; }
+
+  // camera
+  camX = player.x - W/2; camY = player.y - H/2;
+}
+
+// ---------- Desenho ----------
+function drawGround(){
+  ctx.fillStyle = '#14100c'; ctx.fillRect(0,0,W,H);
+  // pedras do chao (grade de lajes)
+  const T = 64;
+  const x0 = Math.floor(camX/T)*T, y0 = Math.floor(camY/T)*T;
+  for(let x=x0; x<camX+W+T; x+=T){
+    for(let y=y0; y<camY+H+T; y+=T){
+      const h = Math.sin(x*12.9898 + y*78.233)*43758.5453; const v = h - Math.floor(h);
+      const g = 20 + v*14;
+      ctx.fillStyle = `rgb(${g+6},${g+3},${g})`;
+      ctx.fillRect(x-camX+1, y-camY+1, T-2, T-2);
+    }
+  }
+  // borda do mundo
+  ctx.strokeStyle = '#3a2a1a'; ctx.lineWidth = 6;
+  ctx.strokeRect(-camX, -camY, WORLD, WORLD);
+}
+function drawProps(){
+  for(const p of props){
+    const sx = p.x-camX, sy = p.y-camY;
+    if(sx<-60||sx>W+60||sy<-60||sy>H+60) continue;
+    if(p.t==='grave'){
+      ctx.fillStyle='#2b2926'; ctx.beginPath();
+      ctx.moveTo(sx-10*p.s,sy+14*p.s); ctx.lineTo(sx-10*p.s,sy-6*p.s);
+      ctx.quadraticCurveTo(sx,sy-22*p.s,sx+10*p.s,sy-6*p.s); ctx.lineTo(sx+10*p.s,sy+14*p.s); ctx.closePath(); ctx.fill();
+      ctx.fillStyle='rgba(0,0,0,0.35)'; ctx.fillRect(sx-12*p.s,sy+12*p.s,24*p.s,5*p.s);
+    } else {
+      ctx.fillStyle='#24211e'; ctx.beginPath(); ctx.ellipse(sx,sy,14*p.s,9*p.s,0,0,Math.PI*2); ctx.fill();
+    }
+  }
+}
+function drawLoot(){
+  for(const l of loot){
+    const sx=l.x-camX, sy=l.y-camY + Math.sin(time*4+l.x)*2;
+    ctx.fillStyle = l.t==='pot' ? '#c0282d' : '#2f6fd6';
+    ctx.beginPath(); ctx.arc(sx,sy,7,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle='#e8d9a8'; ctx.lineWidth=1.5; ctx.stroke();
+  }
+}
+function drawMonster(m){
+  const sx=m.x-camX, sy=m.y-camY;
+  ctx.fillStyle='rgba(0,0,0,0.4)'; ctx.beginPath(); ctx.ellipse(sx,sy+m.r*0.8,m.r,m.r*0.45,0,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle = m.flash>0 ? '#ffffff' : (m.big ? '#5a1d1d' : '#3d4a3a');
+  ctx.beginPath(); ctx.arc(sx,sy,m.r,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle = m.big ? '#a33' : '#6c7f66'; ctx.lineWidth=2; ctx.stroke();
+  // olhos
+  ctx.fillStyle = '#ffcc33';
+  ctx.beginPath(); ctx.arc(sx-m.r*0.3,sy-m.r*0.15,m.r*0.12,0,Math.PI*2); ctx.arc(sx+m.r*0.3,sy-m.r*0.15,m.r*0.12,0,Math.PI*2); ctx.fill();
+  // barra de vida
+  if(m.hp < m.hpMax){
+    const w = m.r*2;
+    ctx.fillStyle='#000'; ctx.fillRect(sx-w/2, sy-m.r-10, w, 5);
+    ctx.fillStyle='#b02a2a'; ctx.fillRect(sx-w/2, sy-m.r-10, w*(m.hp/m.hpMax), 5);
+  }
+}
+function drawPlayer(){
+  const sx=player.x-camX, sy=player.y-camY;
+  ctx.fillStyle='rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.ellipse(sx,sy+14,16,7,0,0,Math.PI*2); ctx.fill();
+  // capa
+  ctx.fillStyle='#2a2630'; ctx.beginPath(); ctx.arc(sx,sy,player.r,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='#8a7a55'; ctx.lineWidth=2; ctx.stroke();
+  // capuz
+  ctx.fillStyle='#1a1720'; ctx.beginPath(); ctx.arc(sx+Math.cos(player.face)*4, sy+Math.sin(player.face)*4, 8, 0, Math.PI*2); ctx.fill();
+  // cajado + lanterna
+  const ex = sx + Math.cos(player.face)*26, ey = sy + Math.sin(player.face)*26;
+  ctx.strokeStyle='#5a3d22'; ctx.lineWidth=3; ctx.beginPath(); ctx.moveTo(sx,sy); ctx.lineTo(ex,ey); ctx.stroke();
+  ctx.fillStyle='#ffcf6a'; ctx.beginPath(); ctx.arc(ex,ey,4,0,Math.PI*2); ctx.fill();
+}
+function drawShots(){
+  for(const s of shots){
+    const sx=s.x-camX, sy=s.y-camY;
+    const g = ctx.createRadialGradient(sx,sy,0,sx,sy,s.r*2.4);
+    g.addColorStop(0,'#fff6d0'); g.addColorStop(0.4,s.color); g.addColorStop(1,'rgba(255,120,20,0)');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(sx,sy,s.r*2.4,0,Math.PI*2); ctx.fill();
+  }
+  for(const f of fx){
+    const sx=f.x-camX, sy=f.y-camY, a = Math.max(0,f.life*3);
+    if(f.t==='spark'){ ctx.fillStyle=`rgba(255,190,80,${a})`; ctx.beginPath(); ctx.arc(sx,sy,f.r*(1.5-f.life*3),0,Math.PI*2); ctx.fill(); }
+    if(f.t==='hit'){ ctx.fillStyle=`rgba(200,30,30,${a})`; ctx.beginPath(); ctx.arc(sx,sy,f.r+6,0,Math.PI*2); ctx.fill(); }
+    if(f.t==='die'){ ctx.strokeStyle=`rgba(255,255,255,${a})`; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(sx,sy,f.r*(2-f.life*3),0,Math.PI*2); ctx.stroke(); }
+    if(f.t==='heal'){ ctx.strokeStyle=`rgba(90,220,120,${a*1.5})`; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(sx,sy,18+(0.5-f.life)*40,0,Math.PI*2); ctx.stroke(); }
+  }
+}
+function drawDarkness(){
+  // escuridao com luz da lanterna em volta do heroi
+  const sx = player.x-camX, sy = player.y-camY;
+  const flick = 1 + Math.sin(time*9)*0.03 + Math.sin(time*5.3)*0.02;
+  const rad = Math.max(W,H)*0.42*flick;
+  const g = ctx.createRadialGradient(sx,sy,rad*0.12,sx,sy,rad);
+  g.addColorStop(0,'rgba(5,3,2,0)');
+  g.addColorStop(0.55,'rgba(5,3,2,0.55)');
+  g.addColorStop(1,'rgba(3,2,1,0.97)');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  // brilho quente da lanterna
+  const g2 = ctx.createRadialGradient(sx,sy,0,sx,sy,rad*0.5);
+  g2.addColorStop(0,'rgba(255,170,60,0.18)'); g2.addColorStop(1,'rgba(255,170,60,0)');
+  ctx.fillStyle=g2; ctx.fillRect(0,0,W,H);
+}
+function drawOrb(cx,cy,r,frac,c1,c2,label){
+  // moldura
+  ctx.fillStyle='#0b0907'; ctx.beginPath(); ctx.arc(cx,cy,r+6,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='#8a7a55'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(cx,cy,r+5,0,Math.PI*2); ctx.stroke();
+  // liquido
+  ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.clip();
+  ctx.fillStyle='#120a0a'; ctx.fillRect(cx-r,cy-r,r*2,r*2);
+  const top = cy + r - (r*2)*frac;
+  const g = ctx.createLinearGradient(0,top,0,cy+r); g.addColorStop(0,c1); g.addColorStop(1,c2);
+  ctx.fillStyle=g; ctx.fillRect(cx-r,top,r*2,cy+r-top);
+  ctx.fillStyle='rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.ellipse(cx-r*0.3,cy-r*0.4,r*0.3,r*0.15,-0.5,0,Math.PI*2); ctx.fill();
+  ctx.restore();
+  ctx.fillStyle='#e8d9a8'; ctx.font = `bold ${Math.round(r*0.32)}px Georgia`; ctx.textAlign='center';
+  ctx.fillText(label, cx, cy+r*0.12);
+}
+function drawHUD(){
+  const R = Math.min(W,H)*0.11 + 10;
+  drawOrb(R+14, H-R-14, R, player.hp/player.hpMax, '#e0353a', '#6a0f14', Math.ceil(player.hp)+'');
+  // orbe de mana fica a esquerda dos botoes, sem cobrir
+  drawOrb(W - R - 14, H - R - 14 - 0, R*0.0001, 0, '#000','#000',''); // placeholder invisivel
+  // barra de mana horizontal ao lado da vida
+  const bx = R*2 + 34, by = H - 40, bw = Math.min(W*0.28, 220);
+  ctx.fillStyle='#0b0907'; ctx.fillRect(bx-3,by-3,bw+6,22);
+  ctx.strokeStyle='#8a7a55'; ctx.lineWidth=2; ctx.strokeRect(bx-3,by-3,bw+6,22);
+  const mg = ctx.createLinearGradient(bx,0,bx+bw,0); mg.addColorStop(0,'#1f4fb3'); mg.addColorStop(1,'#4b8bff');
+  ctx.fillStyle=mg; ctx.fillRect(bx,by,bw*(player.mp/player.mpMax),16);
+  ctx.fillStyle='#e8d9a8'; ctx.font='12px Georgia'; ctx.textAlign='left'; ctx.fillText('Mana '+Math.floor(player.mp), bx+6, by+13);
+
+  // botoes de habilidade
+  for(const b of btns){
+    const isPot = b.i === -1;
+    const cdFrac = isPot ? 0 : skillCd[b.i]/skills[b.i].cd;
+    const ok = isPot ? (potions>0) : (player.mp >= skills[b.i].cost);
+    ctx.fillStyle = 'rgba(12,9,7,0.85)'; ctx.beginPath(); ctx.arc(b.x,b.y,b.r,0,Math.PI*2); ctx.fill();
+    ctx.strokeStyle = ok ? '#c9b26a' : '#4a4030'; ctx.lineWidth=3; ctx.stroke();
+    ctx.fillStyle = isPot ? '#c0282d' : skills[b.i].color;
+    ctx.globalAlpha = ok ? 1 : 0.35;
+    ctx.beginPath(); ctx.arc(b.x,b.y,b.r*0.45,0,Math.PI*2); ctx.fill();
+    ctx.globalAlpha = 1;
+    if(cdFrac>0){ ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.beginPath(); ctx.moveTo(b.x,b.y); ctx.arc(b.x,b.y,b.r,-Math.PI/2,-Math.PI/2+Math.PI*2*cdFrac); ctx.closePath(); ctx.fill(); }
+    ctx.fillStyle='#e8d9a8'; ctx.font=`${Math.round(b.r*0.3)}px Georgia`; ctx.textAlign='center';
+    ctx.fillText(isPot ? 'Pocao x'+potions : skills[b.i].name, b.x, b.y + b.r + 14);
+  }
+  // placar
+  ctx.fillStyle='#e8d9a8'; ctx.font='bold 16px Georgia'; ctx.textAlign='left';
+  ctx.fillText('Cinzas de Valdoria', 14, 26);
+  ctx.font='14px Georgia'; ctx.fillText('Monstros derrotados: '+kills, 14, 48);
+
+  if(player.dead){
+    ctx.fillStyle='rgba(0,0,0,0.75)'; ctx.fillRect(0,0,W,H);
+    ctx.fillStyle='#b02a2a'; ctx.font='bold 44px Georgia'; ctx.textAlign='center';
+    ctx.fillText('Voce caiu em Valdoria', W/2, H/2-10);
+    ctx.fillStyle='#e8d9a8'; ctx.font='20px Georgia';
+    ctx.fillText('Toque na tela para tentar de novo', W/2, H/2+30);
+  }
+}
+
+function frame(now){
+  const dt = Math.min(0.05, (now-last)/1000); last = now;
+  update(dt);
+  drawGround(); drawProps(); drawLoot();
+  const all = monsters.slice().sort((a,b)=>a.y-b.y);
+  for(const m of all) drawMonster(m);
+  drawPlayer(); drawShots();
+  drawDarkness(); drawHUD();
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
