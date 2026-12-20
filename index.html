@@ -1,3 +1,9 @@
+// =====================================================================
+// PARTE 1: CONFIGURAÇÃO, PALETA MEDIEVAL SOMBRIA & VARIÁVEIS DE ESTADO
+// Cinzas de Valdoria — Tema Chumbo / Ferro Envelhecido (sem laranjas/claros)
+// Sem minimapa e sem barra de boss (apenas HUD inferior)
+// =====================================================================
+
 const THEME = {
   obsidian: '#07080a',
   leadDark: '#121417',
@@ -29,6 +35,7 @@ function resize() {
 window.addEventListener('resize', resize);
 resize();
 
+// ===== ESTADO DO JOGO =====
 const player = {
   x: WORLD_W / 2,
   y: WORLD_H / 2 + 220,
@@ -107,7 +114,13 @@ let particles = [];
 let moveTarget = null;
 let keys = {};
 let lastTime = performance.now();
-let toastTimer = null;function showToast(msg) {
+let toastTimer = null;// =====================================================================
+// PARTE 2: LÓGICA DE COMBATE, HUD & MOCHILA / INVENTÁRIO
+// Cinzas de Valdoria — Tema Chumbo / Ferro Envelhecido
+// Sem barra de boss (apenas HUD inferior: vida, mana, poções, poderes e equipamentos)
+// =====================================================================
+
+function showToast(msg) {
   const el = document.getElementById('toast');
   if (!el) return;
   el.textContent = msg;
@@ -209,6 +222,7 @@ function castSkill(idx) {
   if (player.cooldowns[idx] > 0) return;
 
   if (idx === 0) {
+    // Golpe Básico de Ferro
     player.cooldowns[0] = player.maxCooldowns[0];
     player.attackAnim = 0.22;
     const range = 92;
@@ -226,6 +240,7 @@ function castSkill(idx) {
     });
     if (!hitAny) spawnParticles(player.x + Math.cos(player.angle) * 45, player.y + Math.sin(player.angle) * 45, THEME.steelMuted, 5);
   } else if (idx === 1) {
+    // Investida Sombria
     if (player.mp < 15) { showToast('Mana insuficiente.'); return; }
     player.mp -= 15;
     player.cooldowns[1] = player.maxCooldowns[1];
@@ -233,6 +248,7 @@ function castSkill(idx) {
     player.invulnTimer = 0.35;
     spawnParticles(player.x, player.y, THEME.steelMuted, 12);
   } else if (idx === 2) {
+    // Vórtice de Cinzas
     if (player.mp < 28) { showToast('Mana insuficiente.'); return; }
     player.mp -= 28;
     player.cooldowns[2] = player.maxCooldowns[2];
@@ -244,6 +260,7 @@ function castSkill(idx) {
       if (m.alive && Math.hypot(m.x - player.x, m.y - player.y) < radius + m.radius) dealDamage(m, dmg, false);
     });
   } else if (idx === 3) {
+    // Lâmina Espectral (Projétil)
     if (player.mp < 20) { showToast('Mana insuficiente.'); return; }
     player.mp -= 20;
     player.cooldowns[3] = player.maxCooldowns[3];
@@ -291,6 +308,7 @@ function resetArena() {
   updateHUD();
 }
 
+// ===== MOCHILA / INVENTÁRIO =====
 function toggleInventory() {
   const modal = document.getElementById('invModal');
   if (!modal) return;
@@ -329,6 +347,7 @@ function selectItem(idx) {
   renderInventory();
 }
 
+// ===== ATUALIZAÇÃO DA HUD INFERIOR (SEM BARRA DE BOSS) =====
 function updateHUD() {
   const hpFill = document.getElementById('hpFill');
   const mpFill = document.getElementById('mpFill');
@@ -339,7 +358,14 @@ function updateHUD() {
   if (mpFill) mpFill.style.height = (player.mp / player.maxMp * 100) + '%';
   if (hpText) hpText.textContent = Math.round(player.hp) + '/' + player.maxHp;
   if (mpText) mpText.textContent = Math.round(player.mp) + '/' + player.maxMp;
-}window.addEventListener('keydown', e => {
+}// =====================================================================
+// PARTE 3: RENDERIZAÇÃO, INPUT & LOOP PRINCIPAL
+// Cinzas de Valdoria — Tema Chumbo / Ferro Envelhecido
+// Sem minimapa e sem barra de boss
+// =====================================================================
+
+// ===== INPUT (TECLADO & TOQUE / CLIQUE) =====
+window.addEventListener('keydown', e => {
   keys[e.key.toLowerCase()] = true;
   if (e.key === '1') castSkill(0);
   if (e.key === '2') castSkill(1);
@@ -364,6 +390,7 @@ canvas.addEventListener('pointerdown', e => {
   player.angle = Math.atan2(moveTarget.y - player.y, moveTarget.x - player.x);
 });
 
+// ===== LOOP PRINCIPAL =====
 function loop(now) {
   const dt = Math.min(0.05, (now - lastTime) / 1000);
   lastTime = now;
@@ -380,6 +407,7 @@ function update(dt) {
   if (player.invulnTimer > 0) player.invulnTimer -= dt;
   if (player.dashTimer > 0) player.dashTimer -= dt;
 
+  // Movimento por teclado
   let dx = 0, dy = 0;
   if (keys['w'] || keys['arrowup']) dy -= 1;
   if (keys['s'] || keys['arrowdown']) dy += 1;
@@ -405,8 +433,10 @@ function update(dt) {
   player.x = Math.max(40, Math.min(WORLD_W - 40, player.x + dx * spd * dt));
   player.y = Math.max(40, Math.min(WORLD_H - 40, player.y + dy * spd * dt));
 
+  // Regeneração lenta de mana
   if (player.mp < player.maxMp) player.mp = Math.min(player.maxMp, player.mp + 2.5 * dt);
 
+  // IA do Boss
   if (boss.alive) {
     const dist = Math.hypot(player.x - boss.x, player.y - boss.y);
     if (dist > boss.radius + 70) {
@@ -431,6 +461,7 @@ function update(dt) {
     }
   }
 
+  // IA dos Minions
   minions.forEach(m => {
     if (!m.alive) return;
     if (m.hitFlash > 0) m.hitFlash -= dt;
@@ -443,6 +474,7 @@ function update(dt) {
     }
   });
 
+  // Projéteis
   projectiles = projectiles.filter(p => {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
@@ -467,6 +499,7 @@ function update(dt) {
     return p.life > 0;
   });
 
+  // Partículas e textos flutuantes
   particles = particles.filter(p => {
     p.x += p.vx * dt;
     p.y += p.vy * dt;
@@ -492,6 +525,7 @@ function draw() {
   ctx.save();
   ctx.translate(-camX, -camY);
 
+  // Piso de pedra escura / chumbo com grade de ferro envelhecido
   ctx.fillStyle = THEME.leadDark;
   ctx.fillRect(0, 0, WORLD_W, WORLD_H);
   ctx.strokeStyle = THEME.agedIron;
@@ -503,6 +537,7 @@ function draw() {
     ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke();
   }
 
+  // Minions
   minions.forEach(m => {
     if (!m.alive) return;
     ctx.fillStyle = m.hitFlash > 0 ? THEME.ashText : THEME.lead;
@@ -511,6 +546,7 @@ function draw() {
     ctx.beginPath(); ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   });
 
+  // Boss
   if (boss.alive) {
     ctx.fillStyle = THEME.bloodDeep;
     ctx.strokeStyle = THEME.bossCrimson;
@@ -518,16 +554,19 @@ function draw() {
     ctx.beginPath(); ctx.arc(boss.x, boss.y, boss.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
   }
 
+  // Jogador
   ctx.fillStyle = THEME.agedIron;
   ctx.strokeStyle = THEME.steelMuted;
   ctx.lineWidth = 3;
   ctx.beginPath(); ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
+  // Projéteis
   projectiles.forEach(p => {
     ctx.fillStyle = p.color;
     ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill();
   });
 
+  // Partículas
   particles.forEach(p => {
     ctx.globalAlpha = Math.max(0, p.life);
     ctx.fillStyle = p.color;
@@ -535,6 +574,7 @@ function draw() {
   });
   ctx.globalAlpha = 1;
 
+  // Textos flutuantes
   floatingTexts.forEach(t => {
     ctx.globalAlpha = Math.max(0, t.life);
     ctx.fillStyle = t.color;
