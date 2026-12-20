@@ -27,31 +27,33 @@ window.addEventListener('resize', resize); resize();
 
 // ---------- Estado do jogo ----------
 const WORLD = 2400;
-const player = { x: WORLD/2, y: WORLD/2, r: 16, speed: 170, hp: 100, hpMax: 100, mp: 60, mpMax: 60, tx: null, ty: null, face: 0, atkCd: 0, dead: false };
+const player = { x: WORLD/2, y: WORLD/2, r: 16, speed: 170, hp: 100, hpMax: 100, mp: 60, mpMax: 60, tx: null, ty: null, face: 0, dead: false, shield: 4 };
 const monsters = [];
 const shots = [];
 const fx = [];
 const loot = [];
 let kills = 0;
 let time = 0;
+let deadTime = 0;
 
 function rand(a,b){ return a + Math.random()*(b-a); }
 
 function spawnMonster(){
   const ang = Math.random()*Math.PI*2;
-  const d = rand(450, 800);
-  const big = Math.random() < 0.12;
+  const d = rand(750, 1100);
+  const big = Math.random() < 0.08 && kills >= 5;
   monsters.push({
     x: Math.max(40, Math.min(WORLD-40, player.x + Math.cos(ang)*d)),
     y: Math.max(40, Math.min(WORLD-40, player.y + Math.sin(ang)*d)),
     r: big ? 30 : 16,
-    hp: big ? 120 : 30, hpMax: big ? 120 : 30,
-    speed: big ? 55 : 80,
-    dmg: big ? 18 : 7,
+    hp: big ? 100 : 24, hpMax: big ? 100 : 24,
+    speed: big ? 45 : 60,
+    dmg: big ? 10 : 4,
     cd: 0, big, flash: 0
   });
 }
-for(let i=0;i<10;i++) spawnMonster();
+function startMonsters(){ for(let i=0;i<2;i++) spawnMonster(); }
+startMonsters();
 
 // ---------- Cenario (pedras e lapides geradas uma vez) ----------
 const props = [];
@@ -110,6 +112,7 @@ function useSkill(i){
 }
 
 function onDown(px,py){
+  if(player.dead){ if(time - deadTime > 0.6) restart(); return; }
   const b = hitBtn(px,py);
   if(b){ useSkill(b.i); return; }
   holding = true;
@@ -130,11 +133,10 @@ window.addEventListener('mouseup', onUp);
 window.addEventListener('keydown', e=>{ if(e.key==='1') useSkill(0); if(e.key==='2') useSkill(1); if(e.key==='q') useSkill(-1); if(e.key==='r' && player.dead) restart(); });
 
 function restart(){
-  player.x=WORLD/2; player.y=WORLD/2; player.hp=player.hpMax; player.mp=player.mpMax; player.dead=false; player.tx=null;
-  monsters.length=0; shots.length=0; loot.length=0; kills=0; potions=3;
-  for(let i=0;i<10;i++) spawnMonster();
+  player.x=WORLD/2; player.y=WORLD/2; player.hp=player.hpMax; player.mp=player.mpMax; player.dead=false; player.tx=null; player.shield=4;
+  monsters.length=0; shots.length=0; loot.length=0; fx.length=0; kills=0; potions=3; holding=false;
+  startMonsters();
 }
-cv.addEventListener('click', ()=>{ if(player.dead) restart(); });
 
 // ---------- Atualizacao ----------
 let last = performance.now();
@@ -142,7 +144,7 @@ let spawnT = 0;
 function update(dt){
   time += dt;
   if(player.dead) return;
-  // mana e cooldowns
+  player.shield = Math.max(0, player.shield - dt);
   player.mp = Math.min(player.mpMax, player.mp + 7*dt);
   for(let i=0;i<skillCd.length;i++) skillCd[i] = Math.max(0, skillCd[i]-dt);
 
@@ -179,16 +181,17 @@ function update(dt){
     m.flash = Math.max(0, m.flash-dt); m.cd = Math.max(0, m.cd-dt);
     const dx = player.x-m.x, dy = player.y-m.y, d = Math.hypot(dx,dy);
     if(d > m.r + player.r - 4){ m.x += dx/d*m.speed*dt; m.y += dy/d*m.speed*dt; }
-    else if(m.cd <= 0){ player.hp -= m.dmg; m.cd = 0.9; fx.push({x:player.x,y:player.y,r:8,life:0.3,t:'hit'}); }
+    else if(m.cd <= 0 && player.shield <= 0){ player.hp -= m.dmg; m.cd = 1.1; fx.push({x:player.x,y:player.y,r:8,life:0.3,t:'hit'}); }
     if(m.hp <= 0){
       kills++;
       fx.push({x:m.x,y:m.y,r:m.r,life:0.4,t:'die'});
-      if(Math.random() < (m.big?0.9:0.25)) loot.push({x:m.x,y:m.y,t: Math.random()<0.5?'pot':'mana'});
+      if(Math.random() < (m.big?0.9:0.3)) loot.push({x:m.x,y:m.y,t: Math.random()<0.5?'pot':'mana'});
       monsters.splice(i,1);
     }
   }
   spawnT += dt;
-  if(spawnT > 2.2 && monsters.length < 18){ spawnT = 0; spawnMonster(); }
+  const maxM = Math.min(16, 3 + Math.floor(kills/3));
+  if(spawnT > 2.8 && monsters.length < maxM){ spawnT = 0; spawnMonster(); }
 
   // loot
   for(let i=loot.length-1;i>=0;i--){
@@ -202,7 +205,7 @@ function update(dt){
   // efeitos
   for(let i=fx.length-1;i>=0;i--){ fx[i].life -= dt; if(fx[i].life<=0) fx.splice(i,1); }
 
-  if(player.hp <= 0){ player.hp = 0; player.dead = true; }
+  if(player.hp <= 0){ player.hp = 0; player.dead = true; deadTime = time; holding = false; }
 
   // camera
   camX = player.x - W/2; camY = player.y - H/2;
@@ -267,7 +270,7 @@ function drawMonster(m){
 function drawPlayer(){
   const sx=player.x-camX, sy=player.y-camY;
   ctx.fillStyle='rgba(0,0,0,0.45)'; ctx.beginPath(); ctx.ellipse(sx,sy+14,16,7,0,0,Math.PI*2); ctx.fill();
-  // capa
+  if(player.shield>0){ ctx.strokeStyle=`rgba(255,220,120,${0.35+0.25*Math.sin(time*10)})`; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(sx,sy,player.r+8,0,Math.PI*2); ctx.stroke(); }
   ctx.fillStyle='#2a2630'; ctx.beginPath(); ctx.arc(sx,sy,player.r,0,Math.PI*2); ctx.fill();
   ctx.strokeStyle='#8a7a55'; ctx.lineWidth=2; ctx.stroke();
   // capuz
@@ -325,8 +328,6 @@ function drawOrb(cx,cy,r,frac,c1,c2,label){
 function drawHUD(){
   const R = Math.min(W,H)*0.11 + 10;
   drawOrb(R+14, H-R-14, R, player.hp/player.hpMax, '#e0353a', '#6a0f14', Math.ceil(player.hp)+'');
-  // orbe de mana fica a esquerda dos botoes, sem cobrir
-  drawOrb(W - R - 14, H - R - 14 - 0, R*0.0001, 0, '#000','#000',''); // placeholder invisivel
   // barra de mana horizontal ao lado da vida
   const bx = R*2 + 34, by = H - 40, bw = Math.min(W*0.28, 220);
   ctx.fillStyle='#0b0907'; ctx.fillRect(bx-3,by-3,bw+6,22);
@@ -348,7 +349,7 @@ function drawHUD(){
     ctx.globalAlpha = 1;
     if(cdFrac>0){ ctx.fillStyle='rgba(0,0,0,0.6)'; ctx.beginPath(); ctx.moveTo(b.x,b.y); ctx.arc(b.x,b.y,b.r,-Math.PI/2,-Math.PI/2+Math.PI*2*cdFrac); ctx.closePath(); ctx.fill(); }
     ctx.fillStyle='#e8d9a8'; ctx.font=`${Math.round(b.r*0.3)}px Georgia`; ctx.textAlign='center';
-    ctx.fillText(isPot ? 'Pocao x'+potions : skills[b.i].name, b.x, b.y + b.r + 14);
+    ctx.fillText(isPot ? 'Poção x'+potions : skills[b.i].name, b.x, b.y + b.r + 14);
   }
   // placar
   ctx.fillStyle='#e8d9a8'; ctx.font='bold 16px Georgia'; ctx.textAlign='left';
@@ -357,10 +358,11 @@ function drawHUD(){
 
   if(player.dead){
     ctx.fillStyle='rgba(0,0,0,0.75)'; ctx.fillRect(0,0,W,H);
-    ctx.fillStyle='#b02a2a'; ctx.font='bold 44px Georgia'; ctx.textAlign='center';
-    ctx.fillText('Voce caiu em Valdoria', W/2, H/2-10);
+    ctx.fillStyle='#b02a2a'; ctx.font='bold 40px Georgia'; ctx.textAlign='center';
+    ctx.fillText('Você caiu em Valdoria', W/2, H/2-10);
     ctx.fillStyle='#e8d9a8'; ctx.font='20px Georgia';
-    ctx.fillText('Toque na tela para tentar de novo', W/2, H/2+30);
+    ctx.fillText('Monstros derrotados: '+kills, W/2, H/2+22);
+    ctx.fillText('Toque na tela para tentar de novo', W/2, H/2+52);
   }
 }
 
