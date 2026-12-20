@@ -28,16 +28,16 @@ function resize(){
   W = window.innerWidth; H = window.innerHeight;
   cv.width = W*DPR; cv.height = H*DPR;
   ctx.setTransform(DPR,0,0,DPR,0,0);
+  layoutHUD(); layoutInv();
 }
-window.addEventListener('resize', resize); resize();
 
 // ---------- Estado do jogo ----------
 const WORLD = 2400;
-const player = { x: WORLD/2, y: WORLD/2, r: 16, speed: 170, hp: 100, hpMax: 100, mp: 60, mpMax: 60, tx: null, ty: null, face: 0, dead: false, shield: 4 };
+const player = { x: WORLD/2, y: WORLD/2, r: 16, speed: 170, hp: 100, hpMax: 100, mp: 60, mpMax: 60, tx: null, ty: null, face: 0, dead: false, shield: 4, dmgBonus: 0, armor: 0 };
 const monsters = [];
 const shots = [];
 const fx = [];
-const loot = [];
+const drops = [];
 let kills = 0;
 let time = 0;
 let deadTime = 0;
@@ -45,7 +45,78 @@ let potions = 3;
 let toast = { text:'', t:0 };
 function say(t){ toast.text = t; toast.t = 1.4; }
 function rand(a,b){ return a + Math.random()*(b-a); }
+function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
 
+// ---------- Itens originais de Valdoria ----------
+const ITEM_TYPES = [
+  { base:'Espada de Cinza',   slot:'arma',   w:1, h:3, color:'#b9b4a8', dmg:[6,12] },
+  { base:'Machado do Vigia',  slot:'arma',   w:2, h:3, color:'#a89a86', dmg:[10,18] },
+  { base:'Cajado de Brasa',   slot:'arma',   w:1, h:3, color:'#d98b3a', dmg:[8,14] },
+  { base:'Elmo da Muralha',   slot:'elmo',   w:2, h:2, color:'#8f98a3', arm:[3,6] },
+  { base:'Peitoral de Ferro Velho', slot:'peito', w:2, h:3, color:'#7d7468', arm:[6,12] },
+  { base:'Calças do Errante', slot:'calca',  w:2, h:2, color:'#6b6155', arm:[3,7] },
+  { base:'Botas de Fuligem',  slot:'botas',  w:2, h:2, color:'#6e5a45', arm:[2,5] },
+  { base:'Anel do Cinzeiro',  slot:'anel',   w:1, h:1, color:'#c9a24a', hp:[8,18] },
+  { base:'Runa de Cinza',     slot:'runa',   w:1, h:1, color:'#7fc7ff', rune:true },
+  { base:'Essência de Brasa', slot:'pocao',  w:1, h:2, color:'#e0553a', potion:true }
+];
+const PREFIX = ['Rachado','Antigo','Forjado','Sombrio','Bendito','Maldito'];
+const RARITY = [
+  { n:'Comum',  c:'#cfc8b8', m:1.0, ch:0.62 },
+  { n:'Raro',   c:'#5b9cff', m:1.4, ch:0.28 },
+  { n:'Épico',  c:'#c27bff', m:1.9, ch:0.10 }
+];
+let nextId = 1;
+function makeItem(){
+  const t = pick(ITEM_TYPES);
+  let r = Math.random(), acc = 0, rar = RARITY[0];
+  for(const x of RARITY){ acc += x.ch; if(r <= acc){ rar = x; break; } }
+  const it = { id: nextId++, base:t.base, slot:t.slot, w:t.w, h:t.h, color:t.color, rar, name:t.base, dmg:0, arm:0, hp:0, rune:!!t.rune, potion:!!t.potion };
+  if(t.dmg) it.dmg = Math.round(rand(t.dmg[0], t.dmg[1])*rar.m);
+  if(t.arm) it.arm = Math.round(rand(t.arm[0], t.arm[1])*rar.m);
+  if(t.hp)  it.hp  = Math.round(rand(t.hp[0], t.hp[1])*rar.m);
+  if(rar.n !== 'Comum' && !t.rune && !t.potion) it.name = t.base + ' ' + pick(PREFIX);
+  return it;
+}
+
+// ---------- Mochila em grade ----------
+const GRID_W = 10, GRID_H = 6;
+const grid = [];
+for(let y=0;y<GRID_H;y++){ grid.push(new Array(GRID_W).fill(0)); }
+const bag = [];
+const SLOTS = ['elmo','arma','peito','calca','botas','anel'];
+const SLOT_NAME = { elmo:'Elmo', arma:'Arma', peito:'Peito', calca:'Calça', botas:'Botas', anel:'Anel' };
+const equip = { elmo:null, arma:null, peito:null, calca:null, botas:null, anel:null };
+
+function canPlace(it, gx, gy){
+  if(gx<0||gy<0||gx+it.w>GRID_W||gy+it.h>GRID_H) return false;
+  for(let y=gy;y<gy+it.h;y++) for(let x=gx;x<gx+it.w;x++) if(grid[y][x]) return false;
+  return true;
+}
+function place(it, gx, gy){
+  for(let y=gy;y<gy+it.h;y++) for(let x=gx;x<gx+it.w;x++) grid[y][x] = it.id;
+  it.gx = gx; it.gy = gy;
+}
+function unplace(it){
+  for(let y=0;y<GRID_H;y++) for(let x=0;x<GRID_W;x++) if(grid[y][x]===it.id) grid[y][x]=0;
+}
+function addToBag(it){
+  for(let y=0;y<GRID_H;y++) for(let x=0;x<GRID_W;x++){
+    if(canPlace(it,x,y)){ place(it,x,y); bag.push(it); return true; }
+  }
+  return false;
+}
+function recalcStats(){
+  let d=0, a=0, h=0;
+  for(const s of SLOTS){ const it = equip[s]; if(it){ d+=it.dmg; a+=it.arm; h+=it.hp; } }
+  player.dmgBonus = d; player.armor = a;
+  const old = player.hpMax;
+  player.hpMax = 100 + h;
+  if(player.hpMax > old) player.hp += (player.hpMax - old);
+  player.hp = Math.min(player.hp, player.hpMax);
+}
+
+// ---------- Monstros ----------
 function spawnMonster(){
   const ang = Math.random()*Math.PI*2;
   const d = rand(750, 1100);
@@ -61,42 +132,49 @@ function spawnMonster(){
   });
 }
 function startMonsters(){ for(let i=0;i<2;i++) spawnMonster(); }
-startMonsters();
 
 const props = [];
 for(let i=0;i<140;i++){
   props.push({ x: rand(0,WORLD), y: rand(0,WORLD), t: Math.random()<0.5 ? 'stone':'grave', s: rand(0.7,1.4) });
 }
 
-// ---------- Poderes ----------
+// ---------- Poderes (grade de quadradinhos embaixo) ----------
 let camX = 0, camY = 0;
 let holding = false;
-const skills = [
-  { name:'Chama', cost:8, cd:0.35, color:'#ff9a2e' },
-  { name:'Rajada', cost:25, cd:1.6, color:'#ffd35a' }
+const SKILLS = [
+  { name:'Chama',  cost:8,  cd:0.35, color:'#ff9a2e', kind:'shot' },
+  { name:'Rajada', cost:25, cd:1.6,  color:'#ffd35a', kind:'fan' },
+  { name:'Brasa',  cost:35, cd:3.0,  color:'#ff5a2e', kind:'nova' },
+  null, null, null, null, null, null, null
 ];
-const skillCd = [0,0];
+const skillCd = new Array(SKILLS.length).fill(0);
 
 function nearestAngle(fallback){
   let tgt = null, best = 1e9;
   for(const m of monsters){ const d = Math.hypot(m.x-player.x, m.y-player.y); if(d<best){best=d; tgt=m;} }
   return tgt ? Math.atan2(tgt.y-player.y, tgt.x-player.x) : fallback;
 }
-function castChama(ang){
-  if(skillCd[0]>0){ return; }
-  if(player.mp < skills[0].cost){ say('Sem mana'); return; }
-  player.mp -= skills[0].cost; skillCd[0] = skills[0].cd;
+function useSkill(i){
+  if(player.dead || invOpen) return;
+  const s = SKILLS[i]; if(!s) return;
+  if(skillCd[i] > 0) return;
+  if(player.mp < s.cost){ say('Sem mana'); return; }
+  player.mp -= s.cost; skillCd[i] = s.cd;
+  const ang = nearestAngle(player.face);
   player.face = ang;
-  shots.push({ x:player.x, y:player.y, vx:Math.cos(ang)*520, vy:Math.sin(ang)*520, dmg:22, life:0.9, r:7, color:skills[0].color });
-}
-function castRajada(ang){
-  if(skillCd[1]>0){ return; }
-  if(player.mp < skills[1].cost){ say('Sem mana'); return; }
-  player.mp -= skills[1].cost; skillCd[1] = skills[1].cd;
-  player.face = ang;
-  for(let k=-3;k<=3;k++){
-    const a = ang + k*0.16;
-    shots.push({ x:player.x, y:player.y, vx:Math.cos(a)*460, vy:Math.sin(a)*460, dmg:18, life:0.8, r:6, color:skills[1].color });
+  const b = player.dmgBonus;
+  if(s.kind==='shot'){
+    shots.push({ x:player.x, y:player.y, vx:Math.cos(ang)*520, vy:Math.sin(ang)*520, dmg:22+b, life:0.9, r:7, color:s.color });
+  } else if(s.kind==='fan'){
+    for(let k=-3;k<=3;k++){
+      const a = ang + k*0.16;
+      shots.push({ x:player.x, y:player.y, vx:Math.cos(a)*460, vy:Math.sin(a)*460, dmg:18+Math.round(b*0.8), life:0.8, r:6, color:s.color });
+    }
+  } else if(s.kind==='nova'){
+    for(let k=0;k<16;k++){
+      const a = k*Math.PI*2/16;
+      shots.push({ x:player.x, y:player.y, vx:Math.cos(a)*380, vy:Math.sin(a)*380, dmg:20+Math.round(b*0.8), life:0.7, r:6, color:s.color });
+    }
   }
 }
 function drinkPotion(){
@@ -107,84 +185,151 @@ function drinkPotion(){
 }
 
 function restart(){
-  player.x=WORLD/2; player.y=WORLD/2; player.hp=player.hpMax; player.mp=player.mpMax; player.dead=false; player.tx=null; player.shield=4;
-  monsters.length=0; shots.length=0; loot.length=0; fx.length=0; kills=0; potions=3; holding=false;
+  player.x=WORLD/2; player.y=WORLD/2; player.mp=player.mpMax; player.dead=false; player.tx=null; player.shield=4;
+  monsters.length=0; shots.length=0; drops.length=0; fx.length=0; kills=0; potions=3; holding=false; invOpen=false; sel=null; touch=null;
+  recalcStats(); player.hp = player.hpMax;
+  for(let i=0;i<skillCd.length;i++) skillCd[i]=0;
   startMonsters();
 }
 
-// ---------- Gestos ----------
-let touch = null; // { id, pts:[{x,y,t}], startT, moved }
-function pathLength(p){ let L=0; for(let i=1;i<p.length;i++) L+=Math.hypot(p[i].x-p[i-1].x, p[i].y-p[i-1].y); return L; }
-function classify(pts){
-  if(pts.length < 4) return null;
-  const a = pts[0], b = pts[pts.length-1];
-  const L = pathLength(pts);
-  if(L < 70) return null;
-  const chord = Math.hypot(b.x-a.x, b.y-a.y);
-  // bounding box e centro
-  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9, cx=0, cy=0;
-  for(const p of pts){ minX=Math.min(minX,p.x); maxX=Math.max(maxX,p.x); minY=Math.min(minY,p.y); maxY=Math.max(maxY,p.y); cx+=p.x; cy+=p.y; }
-  cx/=pts.length; cy/=pts.length;
-  const size = Math.max(maxX-minX, maxY-minY);
-  // 1) circulo: volta quase ao ponto de partida e o caminho gira em torno do centro
-  let turn = 0;
-  for(let i=1;i<pts.length;i++){
-    const a1 = Math.atan2(pts[i-1].y-cy, pts[i-1].x-cx), a2 = Math.atan2(pts[i].y-cy, pts[i].x-cx);
-    let d = a2-a1; while(d>Math.PI) d-=2*Math.PI; while(d<-Math.PI) d+=2*Math.PI; turn += d;
-  }
-  if(Math.abs(turn) > 4.6 && chord < size*0.6 && size > 40) return { type:'circle' };
-  // 2) risco reto: a corda e quase o caminho todo
-  if(chord / L > 0.82) return { type:'line', ang: Math.atan2(b.y-a.y, b.x-a.x) };
-  // 3) zigue-zague: pelo menos duas viradas bruscas de direcao
-  let turns = 0, prev = null;
-  const step = Math.max(1, Math.floor(pts.length/12));
-  for(let i=step;i<pts.length;i+=step){
-    const dx = pts[i].x-pts[i-step].x, dy = pts[i].y-pts[i-step].y;
-    if(Math.hypot(dx,dy) < 6) continue;
-    const ang = Math.atan2(dy,dx);
-    if(prev !== null){
-      let d = ang-prev; while(d>Math.PI) d-=2*Math.PI; while(d<-Math.PI) d+=2*Math.PI;
-      if(Math.abs(d) > 1.7) turns++;
-    }
-    prev = ang;
-  }
-  if(turns >= 2) return { type:'zigzag', ang: Math.atan2(pts[Math.min(pts.length-1,3)].y-a.y, pts[Math.min(pts.length-1,3)].x-a.x) };
+// ---------- Layout do HUD ----------
+let R = 60;
+const SK = { cell:44, ox:0, oy:0, cols:5 };
+const POT = { x:0, y:0, w:40, h:56 };
+const BAGBTN = { x:0, y:0, s:44 };
+const EQHUD = { x:10, y:62, s:34 };
+function layoutHUD(){
+  R = Math.min(W,H)*0.11 + 10;
+  // grade de poderes: 5 colunas x 2 linhas, ao lado da bola de mana
+  SK.cell = Math.max(34, Math.min(50, Math.floor((W - R*4 - 90) / 5)));
+  SK.ox = Math.floor(W - R*2 - 30 - SK.cell*5);
+  SK.oy = H - 14 - SK.cell*2;
+  // pocoes ao lado da bola de vida
+  POT.w = Math.max(30, SK.cell*0.85); POT.h = SK.cell*1.3;
+  POT.x = R*2 + 34; POT.y = H - 14 - POT.h;
+  // quadradinho da mochila, em cima das pocoes
+  BAGBTN.s = SK.cell;
+  BAGBTN.x = POT.x; BAGBTN.y = POT.y - BAGBTN.s - 8;
+  EQHUD.s = Math.max(28, Math.min(38, Math.floor(W/20)));
+}
+
+// ---------- Layout da mochila ----------
+let invOpen = false;
+const INV = { cell:40, ox:0, oy:0 };
+let sel = null;
+function layoutInv(){
+  INV.cell = Math.max(28, Math.min(46, Math.floor(Math.min((W*0.62)/GRID_W, (H-90)/GRID_H))));
+  INV.ox = Math.floor(W - GRID_W*INV.cell - 16);
+  INV.oy = Math.floor(H/2 - (GRID_H*INV.cell)/2 + 20);
+}
+function eqRects(){
+  // espacos de equipamento na lateral esquerda da mochila, estilo grade de equipamento
+  const c = INV.cell;
+  const left = 14;
+  const colW = Math.min(INV.ox - 28, c*4.2);
+  const x0 = left + (INV.ox - 14 - colW)/2;
+  const y0 = Math.max(70, INV.oy - 6);
+  const bw = c*1.7, bh = c*1.4;
+  const gx = x0, gy = y0;
+  return {
+    elmo:  { x: gx + bw*0.5 + 4, y: gy,           w: bw, h: bh },
+    arma:  { x: gx,              y: gy + bh + 6,  w: bw*0.8, h: bh*1.5 },
+    peito: { x: gx + bw*0.9 + 6, y: gy + bh + 6,  w: bw, h: bh*1.5 },
+    calca: { x: gx + bw*0.5 + 4, y: gy + bh*2.5 + 12, w: bw, h: bh },
+    botas: { x: gx,              y: gy + bh*3.5 + 18, w: bw, h: bh*0.9 },
+    anel:  { x: gx + bw*1.05 + 6, y: gy + bh*3.5 + 18, w: bw*0.6, h: bh*0.9 }
+  };
+}
+
+// ---------- Operacoes da mochila ----------
+function bagItemAt(px,py){
+  const gx = Math.floor((px-INV.ox)/INV.cell), gy = Math.floor((py-INV.oy)/INV.cell);
+  if(gx<0||gy<0||gx>=GRID_W||gy>=GRID_H) return null;
+  const id = grid[gy][gx];
+  if(!id) return null;
+  return bag.find(b=>b.id===id) || null;
+}
+function equipAt(px,py){
+  const r = eqRects();
+  for(const s of SLOTS){ const q=r[s]; if(px>=q.x&&px<=q.x+q.w&&py>=q.y&&py<=q.y+q.h) return s; }
   return null;
 }
+function equipItem(it){
+  if(it.rune || it.potion || !equip.hasOwnProperty(it.slot)) return;
+  const old = equip[it.slot];
+  unplace(it); bag.splice(bag.indexOf(it),1);
+  if(old && !addToBag(old)){ addToBag(it); say('Mochila cheia'); return; }
+  equip[it.slot] = it; sel = null; recalcStats();
+}
+function unequip(slot){
+  const it = equip[slot]; if(!it) return;
+  if(addToBag(it)){ equip[slot]=null; sel=null; recalcStats(); } else say('Mochila cheia');
+}
+function dropItem(it){ unplace(it); bag.splice(bag.indexOf(it),1); sel=null; }
+function useItem(it){
+  if(it.potion){ potions = Math.min(9, potions+1); dropItem(it); return; }
+  if(it.rune){
+    const cand = SLOTS.map(s=>equip[s]).filter(Boolean);
+    if(!cand.length){ say('Equipe um item primeiro'); return; }
+    const t = pick(cand);
+    if(t.dmg) t.dmg += 2;
+    if(t.arm) t.arm += 1;
+    if(t.hp) t.hp += 3;
+    dropItem(it); recalcStats(); say('A runa melhorou '+t.name);
+  }
+}
+function invButtons(){
+  return [
+    { act:'use',  x: W - 224, y: 10, w:100, h:36 },
+    { act:'drop', x: W - 116, y: 10, w:100, h:36 }
+  ];
+}
+
+// ---------- Toque: andar por gesto, poderes e mochila por botao ----------
+let touch = null;
+function skillAt(px,py){
+  const gx = Math.floor((px-SK.ox)/SK.cell), gy = Math.floor((py-SK.oy)/SK.cell);
+  if(gx<0||gy<0||gx>=SK.cols||gy>=2) return -1;
+  return gy*SK.cols + gx;
+}
+function inRect(px,py,x,y,w,h){ return px>=x && px<=x+w && py>=y && py<=y+h; }
 
 function onDown(id,px,py){
   if(player.dead){ if(time - deadTime > 0.6) restart(); return; }
+  // botao da mochila
+  if(inRect(px,py,BAGBTN.x,BAGBTN.y,BAGBTN.s,BAGBTN.s)){ invOpen = !invOpen; sel=null; holding=false; touch=null; return; }
+  if(invOpen){
+    if(sel){
+      for(const ab of invButtons()){
+        if(inRect(px,py,ab.x,ab.y,ab.w,ab.h)){
+          if(ab.act==='use'){ if(sel.rune||sel.potion) useItem(sel); else equipItem(sel); }
+          if(ab.act==='drop') dropItem(sel);
+          return;
+        }
+      }
+    }
+    const slot = equipAt(px,py);
+    if(slot){ unequip(slot); return; }
+    sel = bagItemAt(px,py);
+    return;
+  }
+  // pocoes
+  if(inRect(px,py,POT.x,POT.y,POT.w*3+12,POT.h)){ drinkPotion(); return; }
+  // poderes
+  const si = skillAt(px,py);
+  if(si >= 0){ useSkill(si); return; }
+  // andar
   if(touch) return;
-  touch = { id, pts:[{x:px,y:py,t:time}], startT:time, gesture:false };
+  touch = { id };
+  holding = true;
+  player.tx = px + camX; player.ty = py + camY;
 }
 function onMove(id,px,py){
-  if(!touch || touch.id!==id || player.dead) return;
-  const last = touch.pts[touch.pts.length-1];
-  if(Math.hypot(px-last.x, py-last.y) > 3) touch.pts.push({x:px,y:py,t:time});
-  const first = touch.pts[0];
-  const moved = Math.hypot(px-first.x, py-first.y);
-  const speed = moved / Math.max(0.05, time - touch.startT);
-  // se mexeu rapido logo no comeco, e um gesto; se nao, e andar
-  if(!touch.gesture && moved > 24 && (time - touch.startT) < 0.35 && speed > 160) touch.gesture = true;
-  if(touch.gesture){ holding = false; player.tx = null; }
-  else {
-    holding = true;
-    const w = { x: px + camX, y: py + camY }; player.tx = w.x; player.ty = w.y;
-  }
+  if(!touch || touch.id!==id || player.dead || invOpen) return;
+  player.tx = px + camX; player.ty = py + camY;
 }
 function onUp(id){
-  if(!touch || touch.id!==id) return;
-  const t = touch; touch = null; holding = false;
-  if(player.dead) return;
-  if(t.gesture || pathLength(t.pts) > 90){
-    const g = classify(t.pts);
-    if(g){
-      if(g.type==='circle'){ drinkPotion(); return; }
-      if(g.type==='line'){ castChama(g.ang); return; }
-      if(g.type==='zigzag'){ castRajada(g.ang); return; }
-    }
-    if(t.gesture){ say('Gesto não reconhecido'); }
-  }
+  if(touch && touch.id===id){ touch = null; holding = false; }
 }
 
 cv.addEventListener('touchstart', e=>{ e.preventDefault(); for(const t of e.changedTouches) onDown(t.identifier,t.clientX,t.clientY); }, {passive:false});
@@ -194,11 +339,12 @@ cv.addEventListener('touchcancel', e=>{ e.preventDefault(); for(const t of e.cha
 let mouseDown = false;
 cv.addEventListener('mousedown', e=>{ mouseDown=true; onDown(0,e.clientX,e.clientY); });
 cv.addEventListener('mousemove', e=>{ if(mouseDown) onMove(0,e.clientX,e.clientY); });
-window.addEventListener('mouseup', e=>{ if(mouseDown){ mouseDown=false; onUp(0); } });
+window.addEventListener('mouseup', ()=>{ if(mouseDown){ mouseDown=false; onUp(0); } });
 window.addEventListener('keydown', e=>{
-  if(e.key==='1') castChama(nearestAngle(player.face));
-  if(e.key==='2') castRajada(nearestAngle(player.face));
+  const n = parseInt(e.key,10);
+  if(n>=1 && n<=9) useSkill(n-1);
   if(e.key==='q') drinkPotion();
+  if(e.key==='i') invOpen=!invOpen;
   if(e.key==='r' && player.dead) restart();
 });
 
@@ -208,7 +354,8 @@ let spawnT = 0;
 function update(dt){
   time += dt;
   toast.t = Math.max(0, toast.t - dt);
-  if(player.dead) return;
+  camX = player.x - W/2; camY = player.y - H/2;
+  if(player.dead || invOpen) return;
   player.shield = Math.max(0, player.shield - dt);
   player.mp = Math.min(player.mpMax, player.mp + 7*dt);
   for(let i=0;i<skillCd.length;i++) skillCd[i] = Math.max(0, skillCd[i]-dt);
@@ -243,11 +390,14 @@ function update(dt){
     m.flash = Math.max(0, m.flash-dt); m.cd = Math.max(0, m.cd-dt);
     const dx = player.x-m.x, dy = player.y-m.y, d = Math.hypot(dx,dy);
     if(d > m.r + player.r - 4){ m.x += dx/d*m.speed*dt; m.y += dy/d*m.speed*dt; }
-    else if(m.cd <= 0 && player.shield <= 0){ player.hp -= m.dmg; m.cd = 1.1; fx.push({x:player.x,y:player.y,r:8,life:0.3,t:'hit'}); }
+    else if(m.cd <= 0 && player.shield <= 0){
+      const dano = Math.max(1, m.dmg - Math.floor(player.armor/3));
+      player.hp -= dano; m.cd = 1.1; fx.push({x:player.x,y:player.y,r:8,life:0.3,t:'hit'});
+    }
     if(m.hp <= 0){
       kills++;
       fx.push({x:m.x,y:m.y,r:m.r,life:0.4,t:'die'});
-      if(Math.random() < (m.big?0.9:0.3)) loot.push({x:m.x,y:m.y,t: Math.random()<0.5?'pot':'mana'});
+      if(Math.random() < (m.big ? 1.0 : 0.35)){ drops.push({ x:m.x, y:m.y, it: makeItem() }); }
       monsters.splice(i,1);
     }
   }
@@ -255,19 +405,16 @@ function update(dt){
   const maxM = Math.min(16, 3 + Math.floor(kills/3));
   if(spawnT > 2.8 && monsters.length < maxM){ spawnT = 0; spawnMonster(); }
 
-  for(let i=loot.length-1;i>=0;i--){
-    const l = loot[i];
-    if(Math.hypot(l.x-player.x,l.y-player.y) < 28){
-      if(l.t==='pot') potions = Math.min(9, potions+1); else player.mp = Math.min(player.mpMax, player.mp+30);
-      loot.splice(i,1);
+  for(let i=drops.length-1;i>=0;i--){
+    const l = drops[i];
+    if(Math.hypot(l.x-player.x,l.y-player.y) < 30){
+      if(addToBag(l.it)){ fx.push({x:l.x,y:l.y,r:10,life:0.4,t:'pick'}); drops.splice(i,1); }
     }
   }
 
   for(let i=fx.length-1;i>=0;i--){ fx[i].life -= dt; if(fx[i].life<=0) fx.splice(i,1); }
 
   if(player.hp <= 0){ player.hp = 0; player.dead = true; deadTime = time; holding = false; touch = null; }
-
-  camX = player.x - W/2; camY = player.y - H/2;
 }
 
 // ---------- Desenho do mundo ----------
@@ -300,12 +447,15 @@ function drawProps(){
     }
   }
 }
-function drawLoot(){
-  for(const l of loot){
+function drawDrops(){
+  for(const l of drops){
     const sx=l.x-camX, sy=l.y-camY + Math.sin(time*4+l.x)*2;
-    ctx.fillStyle = l.t==='pot' ? '#c0282d' : '#2f6fd6';
-    ctx.beginPath(); ctx.arc(sx,sy,7,0,Math.PI*2); ctx.fill();
-    ctx.strokeStyle='#e8d9a8'; ctx.lineWidth=1.5; ctx.stroke();
+    const col = l.it.rar.c;
+    const g = ctx.createRadialGradient(sx,sy,0,sx,sy,20);
+    g.addColorStop(0, col); g.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.globalAlpha = 0.35; ctx.fillStyle=g; ctx.beginPath(); ctx.arc(sx,sy,20,0,Math.PI*2); ctx.fill(); ctx.globalAlpha=1;
+    ctx.fillStyle = l.it.color; ctx.fillRect(sx-6,sy-6,12,12);
+    ctx.strokeStyle = col; ctx.lineWidth=2; ctx.strokeRect(sx-6,sy-6,12,12);
   }
 }
 function drawMonster(m){
@@ -346,6 +496,7 @@ function drawShots(){
     if(f.t==='hit'){ ctx.fillStyle=`rgba(200,30,30,${a})`; ctx.beginPath(); ctx.arc(sx,sy,f.r+6,0,Math.PI*2); ctx.fill(); }
     if(f.t==='die'){ ctx.strokeStyle=`rgba(255,255,255,${a})`; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(sx,sy,f.r*(2-f.life*3),0,Math.PI*2); ctx.stroke(); }
     if(f.t==='heal'){ ctx.strokeStyle=`rgba(90,220,120,${a*1.5})`; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(sx,sy,18+(0.5-f.life)*40,0,Math.PI*2); ctx.stroke(); }
+    if(f.t==='pick'){ ctx.strokeStyle=`rgba(255,230,140,${a*1.5})`; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(sx,sy,10+(0.4-f.life)*40,0,Math.PI*2); ctx.stroke(); }
   }
 }
 function drawDarkness(){
@@ -362,49 +513,123 @@ function drawDarkness(){
   ctx.fillStyle=g2; ctx.fillRect(0,0,W,H);
 }
 
+// ---------- Icones nossos ----------
+function drawItemIcon(it, x, y, w, h){
+  ctx.fillStyle = '#1a1410'; ctx.fillRect(x+1,y+1,w-2,h-2);
+  ctx.strokeStyle = it.rar.c; ctx.lineWidth = 2; ctx.strokeRect(x+1.5,y+1.5,w-3,h-3);
+  const cx = x+w/2, cy = y+h/2, m = Math.min(w,h);
+  ctx.fillStyle = it.color; ctx.strokeStyle = it.color;
+  if(it.slot==='arma'){
+    ctx.fillRect(cx-3, y+8, 6, h-24); ctx.fillRect(cx-10, y+h-17, 20, 4); ctx.fillRect(cx-2, y+h-13, 4, 8);
+  } else if(it.slot==='elmo'){
+    ctx.beginPath(); ctx.arc(cx, cy+2, m*0.32, Math.PI, 0); ctx.lineTo(cx+m*0.32, cy+h*0.2); ctx.lineTo(cx-m*0.32, cy+h*0.2); ctx.closePath(); ctx.fill();
+  } else if(it.slot==='peito'){
+    ctx.fillRect(cx-w*0.3, y+h*0.2, w*0.6, h*0.6); ctx.fillRect(cx-w*0.42, y+h*0.2, w*0.16, h*0.25); ctx.fillRect(cx+w*0.26, y+h*0.2, w*0.16, h*0.25);
+  } else if(it.slot==='calca'){
+    ctx.fillRect(cx-w*0.3, y+h*0.2, w*0.6, h*0.2); ctx.fillRect(cx-w*0.3, y+h*0.4, w*0.26, h*0.4); ctx.fillRect(cx+w*0.04, y+h*0.4, w*0.26, h*0.4);
+  } else if(it.slot==='botas'){
+    ctx.fillRect(cx-w*0.3, y+h*0.25, w*0.22, h*0.4); ctx.fillRect(cx+w*0.08, y+h*0.25, w*0.22, h*0.4);
+    ctx.fillRect(cx-w*0.36, y+h*0.6, w*0.34, h*0.14); ctx.fillRect(cx+w*0.02, y+h*0.6, w*0.34, h*0.14);
+  } else if(it.slot==='anel'){
+    ctx.lineWidth=4; ctx.beginPath(); ctx.arc(cx,cy,m*0.22,0,Math.PI*2); ctx.stroke();
+  } else if(it.rune){
+    ctx.beginPath(); ctx.moveTo(cx,cy-m*0.3); ctx.lineTo(cx+m*0.24,cy); ctx.lineTo(cx,cy+m*0.3); ctx.lineTo(cx-m*0.24,cy); ctx.closePath(); ctx.fill();
+  } else if(it.potion){
+    ctx.fillRect(cx-w*0.14, y+h*0.12, w*0.28, h*0.2); ctx.beginPath(); ctx.arc(cx, cy+h*0.14, w*0.26, 0, Math.PI*2); ctx.fill();
+  }
+}
+function drawSkillIcon(s, x, y, c){
+  const cx = x+c/2, cy = y+c/2;
+  if(s.kind==='shot'){
+    const g = ctx.createRadialGradient(cx,cy,0,cx,cy,c*0.34); g.addColorStop(0,'#fff6d0'); g.addColorStop(0.5,s.color); g.addColorStop(1,'rgba(255,120,20,0)');
+    ctx.fillStyle=g; ctx.beginPath(); ctx.arc(cx,cy,c*0.34,0,Math.PI*2); ctx.fill();
+  } else if(s.kind==='fan'){
+    ctx.strokeStyle=s.color; ctx.lineWidth=3;
+    for(let k=-1;k<=1;k++){ ctx.beginPath(); ctx.moveTo(cx-c*0.2, cy+c*0.2); ctx.lineTo(cx-c*0.2+Math.cos(-0.8+k*0.5)*c*0.5, cy+c*0.2+Math.sin(-0.8+k*0.5)*c*0.5); ctx.stroke(); }
+  } else if(s.kind==='nova'){
+    ctx.strokeStyle=s.color; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(cx,cy,c*0.24,0,Math.PI*2); ctx.stroke();
+    for(let k=0;k<8;k++){ const a=k*Math.PI/4; ctx.beginPath(); ctx.moveTo(cx+Math.cos(a)*c*0.28, cy+Math.sin(a)*c*0.28); ctx.lineTo(cx+Math.cos(a)*c*0.4, cy+Math.sin(a)*c*0.4); ctx.stroke(); }
+  }
+}
+function itemDesc(it){
+  const p = [];
+  if(it.dmg) p.push('+'+it.dmg+' de dano');
+  if(it.arm) p.push('+'+it.arm+' de armadura');
+  if(it.hp)  p.push('+'+it.hp+' de vida');
+  if(it.rune) p.push('Melhora um item equipado');
+  if(it.potion) p.push('Vira uma poção');
+  return p.join('   ');
+}
+
 // ---------- HUD ----------
-function drawOrb(cx,cy,r,frac,c1,c2,label){
-  ctx.fillStyle='#0b0907'; ctx.beginPath(); ctx.arc(cx,cy,r+6,0,Math.PI*2); ctx.fill();
-  ctx.strokeStyle='#8a7a55'; ctx.lineWidth=3; ctx.beginPath(); ctx.arc(cx,cy,r+5,0,Math.PI*2); ctx.stroke();
+function drawOrb(cx,cy,r,frac,c1,c2,label,empty){
+  ctx.fillStyle='#0b0907'; ctx.beginPath(); ctx.arc(cx,cy,r+7,0,Math.PI*2); ctx.fill();
+  ctx.strokeStyle='#6f6246'; ctx.lineWidth=4; ctx.beginPath(); ctx.arc(cx,cy,r+6,0,Math.PI*2); ctx.stroke();
+  ctx.strokeStyle='#2a2216'; ctx.lineWidth=2; ctx.beginPath(); ctx.arc(cx,cy,r+10,0,Math.PI*2); ctx.stroke();
   ctx.save(); ctx.beginPath(); ctx.arc(cx,cy,r,0,Math.PI*2); ctx.clip();
-  ctx.fillStyle='#0a0a12'; ctx.fillRect(cx-r,cy-r,r*2,r*2);
+  ctx.fillStyle=empty; ctx.fillRect(cx-r,cy-r,r*2,r*2);
   const top = cy + r - (r*2)*frac;
   const g = ctx.createLinearGradient(0,top,0,cy+r); g.addColorStop(0,c1); g.addColorStop(1,c2);
   ctx.fillStyle=g; ctx.fillRect(cx-r,top,r*2,cy+r-top);
-  ctx.fillStyle='rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.ellipse(cx-r*0.3,cy-r*0.4,r*0.3,r*0.15,-0.5,0,Math.PI*2); ctx.fill();
+  ctx.fillStyle='rgba(255,255,255,0.13)'; ctx.beginPath(); ctx.ellipse(cx-r*0.3,cy-r*0.4,r*0.3,r*0.15,-0.5,0,Math.PI*2); ctx.fill();
   ctx.restore();
-  ctx.fillStyle='#e8d9a8'; ctx.font = `bold ${Math.round(r*0.32)}px Georgia`; ctx.textAlign='center';
+  ctx.fillStyle='#e8d9a8'; ctx.font = `bold ${Math.round(r*0.3)}px Georgia`; ctx.textAlign='center';
   ctx.fillText(label, cx, cy+r*0.12);
 }
-function drawTrail(){
-  if(!touch || !touch.gesture) return;
-  const p = touch.pts;
-  if(p.length < 2) return;
-  ctx.strokeStyle='rgba(255,200,90,0.85)'; ctx.lineWidth=5; ctx.lineCap='round'; ctx.lineJoin='round';
-  ctx.beginPath(); ctx.moveTo(p[0].x,p[0].y);
-  for(let i=1;i<p.length;i++) ctx.lineTo(p[i].x,p[i].y);
-  ctx.stroke();
+function frameBox(x,y,w,h){
+  ctx.fillStyle='rgba(10,8,6,0.88)'; ctx.fillRect(x,y,w,h);
+  ctx.strokeStyle='#6f6246'; ctx.lineWidth=2; ctx.strokeRect(x+1,y+1,w-2,h-2);
 }
 function drawHUD(){
-  const R = Math.min(W,H)*0.11 + 10;
-  drawOrb(R+14, H-R-14, R, player.hp/player.hpMax, '#e0353a', '#6a0f14', Math.ceil(player.hp)+'');
-  drawOrb(W-R-14, H-R-14, R, player.mp/player.mpMax, '#4b8bff', '#122a66', Math.floor(player.mp)+'');
+  // bolas
+  drawOrb(R+14, H-R-14, R, player.hp/player.hpMax, '#e0353a', '#6a0f14', Math.ceil(player.hp)+'', '#150808');
+  drawOrb(W-R-14, H-R-14, R, player.mp/player.mpMax, '#4b8bff', '#122a66', Math.floor(player.mp)+'', '#080a14');
 
-  // pocoes e poderes entre as duas bolas
-  const midX = W/2, by = H - 26;
-  ctx.textAlign='center'; ctx.font='14px Georgia';
-  ctx.fillStyle='#e8d9a8';
-  ctx.fillText('Poções: '+potions, midX, by);
-  // recarga dos poderes
-  const names = ['Chama','Rajada'];
-  for(let i=0;i<2;i++){
-    const x = midX + (i===0 ? -60 : 60), y = by - 30;
-    const ready = skillCd[i] <= 0 && player.mp >= skills[i].cost;
-    ctx.fillStyle = ready ? skills[i].color : '#4a4030';
-    ctx.globalAlpha = ready ? 1 : 0.5;
-    ctx.beginPath(); ctx.arc(x,y,9,0,Math.PI*2); ctx.fill();
+  // pocoes ao lado da bola de vida
+  for(let i=0;i<3;i++){
+    const x = POT.x + i*(POT.w+6);
+    frameBox(x, POT.y, POT.w, POT.h);
+    if(i < potions){
+      const cx = x+POT.w/2, cy = POT.y+POT.h*0.62;
+      ctx.fillStyle='#e0553a'; ctx.beginPath(); ctx.arc(cx,cy,POT.w*0.3,0,Math.PI*2); ctx.fill();
+      ctx.fillStyle='#c9b26a'; ctx.fillRect(cx-POT.w*0.1, POT.y+POT.h*0.14, POT.w*0.2, POT.h*0.22);
+    }
+  }
+  if(potions>3){ ctx.fillStyle='#e8d9a8'; ctx.font='bold 13px Georgia'; ctx.textAlign='left'; ctx.fillText('+'+(potions-3), POT.x+3*(POT.w+6)+2, POT.y+POT.h-4); }
+
+  // quadradinho da mochila
+  frameBox(BAGBTN.x, BAGBTN.y, BAGBTN.s, BAGBTN.s);
+  const bx = BAGBTN.x + BAGBTN.s/2, by = BAGBTN.y + BAGBTN.s/2, bs = BAGBTN.s;
+  ctx.fillStyle='#c9b26a'; ctx.fillRect(bx-bs*0.24, by-bs*0.12, bs*0.48, bs*0.36);
+  ctx.fillStyle='#0b0907'; ctx.fillRect(bx-bs*0.14, by-bs*0.26, bs*0.28, bs*0.1);
+  ctx.fillStyle='#0b0907'; ctx.fillRect(bx-bs*0.1, by+bs*0.02, bs*0.2, bs*0.06);
+
+  // grade de poderes ao lado da bola de mana
+  for(let i=0;i<SKILLS.length;i++){
+    const gx = i % SK.cols, gy = Math.floor(i / SK.cols);
+    const x = SK.ox + gx*SK.cell, y = SK.oy + gy*SK.cell;
+    frameBox(x+1, y+1, SK.cell-2, SK.cell-2);
+    const s = SKILLS[i];
+    if(!s) continue;
+    const ok = skillCd[i] <= 0 && player.mp >= s.cost;
+    ctx.globalAlpha = ok ? 1 : 0.4;
+    drawSkillIcon(s, x, y, SK.cell);
     ctx.globalAlpha = 1;
-    ctx.fillStyle='#e8d9a8'; ctx.font='12px Georgia'; ctx.fillText(names[i], x, y+24);
+    if(skillCd[i] > 0){
+      ctx.fillStyle='rgba(0,0,0,0.6)';
+      const f = skillCd[i] / s.cd;
+      ctx.fillRect(x+2, y+2, SK.cell-4, (SK.cell-4)*f);
+    }
+    ctx.fillStyle='#8a7a55'; ctx.font='10px Georgia'; ctx.textAlign='left';
+    ctx.fillText(''+(i+1), x+4, y+12);
+  }
+
+  // equipamento no canto de cima a esquerda (so os itens)
+  const s = EQHUD.s; let ex = EQHUD.x;
+  for(const sl of SLOTS){
+    frameBox(ex, EQHUD.y, s, s);
+    if(equip[sl]){ drawItemIcon(equip[sl], ex+2, EQHUD.y+2, s-4, s-4); }
+    ex += s + 4;
   }
 
   ctx.fillStyle='#e8d9a8'; ctx.font='bold 16px Georgia'; ctx.textAlign='left';
@@ -418,10 +643,9 @@ function drawHUD(){
     ctx.globalAlpha = 1;
   }
 
-  // dica no comeco
   if(kills===0 && time<25 && !player.dead){
     ctx.fillStyle='rgba(232,217,168,0.75)'; ctx.font='14px Georgia'; ctx.textAlign='center';
-    ctx.fillText('Segure para andar · Risco rápido: Chama · Zigue-zague: Rajada · Círculo: Poção', W/2, H*0.12);
+    ctx.fillText('Segure na tela para andar · Toque nos quadrados para usar poderes', W/2, H*0.12);
   }
 
   if(player.dead){
@@ -434,16 +658,76 @@ function drawHUD(){
   }
 }
 
+// ---------- Mochila ----------
+function drawInventory(){
+  ctx.fillStyle='rgba(5,4,3,0.96)'; ctx.fillRect(0,0,W,H);
+  ctx.fillStyle='#e8d9a8'; ctx.font='bold 20px Georgia'; ctx.textAlign='left';
+  ctx.fillText('Equipamento', 16, 32);
+  ctx.textAlign='right'; ctx.fillText('Mochila', INV.ox + GRID_W*INV.cell, INV.oy - 14);
+  ctx.textAlign='left'; ctx.font='13px Georgia';
+  ctx.fillText('Dano +'+player.dmgBonus+'   Armadura '+player.armor+'   Vida '+Math.ceil(player.hp)+'/'+player.hpMax, 16, 54);
+
+  const r = eqRects();
+  for(const s of SLOTS){
+    const q = r[s];
+    ctx.fillStyle='#120e0a'; ctx.fillRect(q.x,q.y,q.w,q.h);
+    ctx.strokeStyle='#5a4a30'; ctx.lineWidth=2; ctx.strokeRect(q.x,q.y,q.w,q.h);
+    if(equip[s]){ drawItemIcon(equip[s], q.x, q.y, q.w, q.h); }
+    else { ctx.fillStyle='#5a4a30'; ctx.font='12px Georgia'; ctx.textAlign='center'; ctx.fillText(SLOT_NAME[s], q.x+q.w/2, q.y+q.h/2+4); }
+  }
+
+  const c = INV.cell;
+  for(let y=0;y<GRID_H;y++) for(let x=0;x<GRID_W;x++){
+    ctx.fillStyle='#0e0b08'; ctx.fillRect(INV.ox+x*c, INV.oy+y*c, c-1, c-1);
+  }
+  ctx.strokeStyle='#5a4a30'; ctx.lineWidth=2; ctx.strokeRect(INV.ox-2, INV.oy-2, GRID_W*c+3, GRID_H*c+3);
+  for(const it of bag){
+    drawItemIcon(it, INV.ox+it.gx*c, INV.oy+it.gy*c, it.w*c-1, it.h*c-1);
+    if(sel===it){ ctx.strokeStyle='#ffffff'; ctx.lineWidth=3; ctx.strokeRect(INV.ox+it.gx*c+1, INV.oy+it.gy*c+1, it.w*c-3, it.h*c-3); }
+  }
+
+  ctx.textAlign='left';
+  if(sel){
+    ctx.fillStyle = sel.rar.c; ctx.font='bold 16px Georgia';
+    ctx.fillText(sel.name+' ('+sel.rar.n+')', 16, H-44);
+    ctx.fillStyle='#e8d9a8'; ctx.font='13px Georgia'; ctx.fillText(itemDesc(sel), 16, H-24);
+    for(const ab of invButtons()){
+      ctx.fillStyle='#2a2116'; ctx.fillRect(ab.x,ab.y,ab.w,ab.h);
+      ctx.strokeStyle='#c9b26a'; ctx.lineWidth=2; ctx.strokeRect(ab.x,ab.y,ab.w,ab.h);
+      ctx.fillStyle='#e8d9a8'; ctx.font='bold 15px Georgia'; ctx.textAlign='center';
+      const lab = ab.act==='drop' ? 'Largar' : ((sel.rune||sel.potion) ? 'Usar' : 'Equipar');
+      ctx.fillText(lab, ab.x+ab.w/2, ab.y+ab.h/2+5);
+    }
+  } else {
+    ctx.fillStyle='#8a7a55'; ctx.font='13px Georgia';
+    ctx.fillText('Toque num item para ver. Toque num espaço de equipamento para tirar.', 16, H-24);
+  }
+  // fechar
+  ctx.textAlign='left'; ctx.fillStyle='#8a7a55'; ctx.font='13px Georgia';
+  ctx.fillText('Toque no quadradinho da mochila para fechar', 16, H-6);
+  frameBox(BAGBTN.x, BAGBTN.y, BAGBTN.s, BAGBTN.s);
+  ctx.fillStyle='#c9b26a'; ctx.font='bold 20px Georgia'; ctx.textAlign='center'; ctx.fillText('X', BAGBTN.x+BAGBTN.s/2, BAGBTN.y+BAGBTN.s/2+7);
+}
+
 function frame(now){
   const dt = Math.min(0.05, (now-last)/1000); last = now;
   update(dt);
-  drawGround(); drawProps(); drawLoot();
+  drawGround(); drawProps(); drawDrops();
   const all = monsters.slice().sort((a,b)=>a.y-b.y);
   for(const m of all) drawMonster(m);
   drawPlayer(); drawShots();
-  drawDarkness(); drawHUD(); drawTrail();
+  drawDarkness();
+  if(!invOpen) drawHUD();
+  if(invOpen && !player.dead) drawInventory();
+  if(player.dead){ drawHUD(); }
   requestAnimationFrame(frame);
 }
+
+// ---------- Inicio ----------
+window.addEventListener('resize', resize);
+resize();
+recalcStats(); player.hp = player.hpMax;
+startMonsters();
 requestAnimationFrame(frame);
 
 if ('serviceWorker' in navigator) {
