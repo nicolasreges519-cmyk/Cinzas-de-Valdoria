@@ -373,7 +373,7 @@ const STASHBTN = { x:0, y:0, s:46 };
 const EQHUD = { x:12, y:70, s:30 };
 function layoutHUD(){
   R = Math.min(W,H)*0.11 + 10;
-  SK.cell = Math.max(34, Math.min(48, Math.floor(Math.min(H*0.105, W*0.105)));
+  SK.cell = Math.max(34, Math.min(48, Math.floor(Math.min(H*0.105, W*0.105))));
   SK.ox = Math.floor((W - SK.cell*SK.cols - 18)/2);
   SK.oy = H - 12 - SK.cell*SK.rows;
   POT.w = Math.max(30, Math.min(40, Math.floor(SK.cell*0.8)));
@@ -691,7 +691,7 @@ function drawStart(dt){
     names.forEach((n,i)=>{stoneBox(x,y+i*(ch+gap),cw,ch,n===chosenClass?C.ironLight:null);ctx.fillStyle=C.text;ctx.font='bold 16px Georgia';ctx.fillText(n+' — '+desc[i],W/2,y+i*(ch+gap)+29);});
     btn(H*.83,'JOGAR'); startBtn={x:bx,y:H*.83,w:bw,h:bh};
     classRects=names.map((n,i)=>({name:n,x,y:y+i*(ch+gap),w:cw,h:ch}));
-    backBtn={x:bx,y:H*.91,w:bw,h:bh};
+    backBtn={x:bx,y:H*.89,w:bw,h:bh};
   }
 }
 let flowBtn={x:0,y:0,w:0,h:0}, backBtn={x:0,y:0,w:0,h:0}, classRects=[];
