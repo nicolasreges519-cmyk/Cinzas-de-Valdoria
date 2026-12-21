@@ -34,11 +34,11 @@ renderer.setClearColor(0x050403);
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
 scene.fog = new THREE.Fog(0x050403, 14, 38);
-const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 120);
-const CAM_OFF = new THREE.Vector3(0, 15, 12);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.1, 120);
+const CAM_OFF = new THREE.Vector3(0, 17, 14);
 
 scene.add(new THREE.AmbientLight(0x3a3552, 1.0));
-const lantern = new THREE.PointLight(0xffa850, 2.2, 26, 1.6);
+const lantern = new THREE.PointLight(0xc58d62, 1.35, 20, 1.8);
 lantern.castShadow = true;
 scene.add(lantern);
 
@@ -46,10 +46,10 @@ scene.add(lantern);
 function makeStoneTexture(){
   const c = document.createElement('canvas'); c.width = 256; c.height = 256;
   const g = c.getContext('2d');
-  g.fillStyle = '#1c1712'; g.fillRect(0,0,256,256);
+  g.fillStyle = '#17191d'; g.fillRect(0,0,256,256);
   for(let y=0;y<4;y++) for(let x=0;x<4;x++){
     const v = 22 + Math.floor(Math.random()*16);
-    g.fillStyle = `rgb(${v+6},${v+3},${v})`;
+    g.fillStyle = `rgb(${v+3},${v+5},${v+8})`;
     g.fillRect(x*64+2, y*64+2, 60, 60);
   }
   for(let i=0;i<260;i++){
@@ -66,13 +66,13 @@ ground.rotation.x = -Math.PI/2; ground.receiveShadow = true;
 scene.add(ground);
 
 // muralha de borda
-const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a241d, roughness: 1 });
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x25282e, roughness: 1 });
 for(const [x,z,w,d] of [[0,-WORLD/2,WORLD,1],[0,WORLD/2,WORLD,1],[-WORLD/2,0,1,WORLD],[WORLD/2,0,1,WORLD]]){
   const m = new THREE.Mesh(new THREE.BoxGeometry(w,3,d), wallMat); m.position.set(x,1.5,z); scene.add(m);
 }
 
 // lapides e pedras espalhadas
-const graveMat = new THREE.MeshStandardMaterial({ color: 0x35302a, roughness: 1 });
+const graveMat = new THREE.MeshStandardMaterial({ color: 0x343941, roughness: 1 });
 for(let i=0;i<90;i++){
   const x = (Math.random()-0.5)*(WORLD-6), z = (Math.random()-0.5)*(WORLD-6);
   let m;
@@ -94,12 +94,12 @@ const hood = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), new THREE.Mes
 hood.position.y = 1.6; hood.castShadow = true; hero.add(hood);
 const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.9, 6), new THREE.MeshStandardMaterial({ color: 0x5a3d22 }));
 staff.position.set(0.55, 0.95, 0.1); hero.add(staff);
-const flame = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffcf6a }));
+const flame = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), new THREE.MeshBasicMaterial({ color: 0xd6a078 }));
 flame.position.set(0.55, 1.95, 0.1); hero.add(flame);
 scene.add(hero);
 
 // anel de escudo no comeco
-const shieldRing = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffdc78 }));
+const shieldRing = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 8, 32), new THREE.MeshBasicMaterial({ color: 0x9ba5b2 }));
 shieldRing.rotation.x = Math.PI/2; shieldRing.position.y = 0.9; hero.add(shieldRing);
 
 function resize(){
@@ -206,7 +206,7 @@ const geoRing = new THREE.TorusGeometry(1, 0.08, 8, 28);
 const monMat = new THREE.MeshStandardMaterial({ color: 0x4d5f4a, roughness: 0.9, emissive: 0x1b2a19 });
 const monBigMat = new THREE.MeshStandardMaterial({ color: 0x6a2424, roughness: 0.9, emissive: 0x2a0b0b });
 const monHitMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffcc33 });
+const eyeMat = new THREE.MeshBasicMaterial({ color: 0xb6a49a });
 const matCache = {};
 function basicMat(color){ return matCache[color] || (matCache[color] = new THREE.MeshBasicMaterial({ color: new THREE.Color(color) })); }
 player.mvx = 0; player.mvz = 0;
@@ -286,10 +286,13 @@ function addFx(type, x, y, z, life, scale, color){
 
 // ---------- Poderes: seis espacos ----------
 const SKILLS = [
-  { name:'Chama',  cost:8,  cd:0.35, color:'#ff9a2e', kind:'shot', aim:true },
-  { name:'Rajada', cost:25, cd:1.6,  color:'#ffd35a', kind:'fan',  aim:true },
-  { name:'Brasa',  cost:35, cd:3.0,  color:'#ff5a2e', kind:'nova', aim:false },
-  null, null, null
+  { name:'Chama', cost:8, cd:0.35, color:'#c7d0dc', kind:'shot', aim:true },
+  { name:'Rajada', cost:25, cd:1.6, color:'#aab5c4', kind:'fan', aim:true },
+  { name:'Brasa', cost:35, cd:3.0, color:'#d0d5dc', kind:'nova', aim:false },
+  { name:'Lâmina Astral', cost:18, cd:2.2, color:'#9da9b8', kind:'shot', aim:true },
+  { name:'Impacto', cost:28, cd:4.0, color:'#7d8999', kind:'nova', aim:false },
+  { name:'Véu', cost:20, cd:6.0, color:'#c4cbd4', kind:'fan', aim:true },
+  { name:'Ruptura', cost:45, cd:8.0, color:'#e0e4e9', kind:'nova', aim:false }
 ];
 const skillCd = new Array(SKILLS.length).fill(0);
 
@@ -340,7 +343,9 @@ function drinkMana(){
 function usePotionSlot(i){
   if(i === 0) drinkPotion();
   else if(i === 1) drinkMana();
-  else say('Esta poção ainda não está disponível');
+  else if(i === 2 && potions>0){potions--;player.hp=Math.min(player.hpMax,player.hp+25);say('Poção menor usada');}
+  else if(i === 3 && manaPotions>0){manaPotions--;player.mp=Math.min(player.mpMax,player.mp+20);say('Essência usada');}
+  else say('Sem poções neste espaço');
 }
 function potionAt(px, py){
   for(let i=0;i<4;i++){ const x = POT.x + i*(POT.w + 6); if(inRect(px, py, x, POT.y, POT.w, POT.h)) return i; }
@@ -361,19 +366,19 @@ function restart(){
 
 // ---------- Layout do HUD ----------
 let R = 60;
-const SK = { cell:50, ox:0, oy:0, cols:3, rows:2 };
+const SK = { cell:44, ox:0, oy:0, cols:4, rows:2 };
 const POT = { x:0, y:0, w:38, h:52 };
 const BAGBTN = { x:0, y:0, s:46 };
 const STASHBTN = { x:0, y:0, s:46 };
 const EQHUD = { x:12, y:70, s:30 };
 function layoutHUD(){
   R = Math.min(W,H)*0.11 + 10;
-  SK.cell = Math.max(38, Math.min(54, Math.floor(H*0.15)));
-  SK.ox = Math.floor(W - R*2 - 36 - SK.cell*SK.cols);
-  SK.oy = H - 14 - SK.cell*SK.rows;
+  SK.cell = Math.max(34, Math.min(48, Math.floor(Math.min(H*0.105, W*0.105)));
+  SK.ox = Math.floor((W - SK.cell*SK.cols - 18)/2);
+  SK.oy = H - 12 - SK.cell*SK.rows;
   POT.w = Math.max(30, Math.min(40, Math.floor(SK.cell*0.8)));
   POT.h = Math.min(58, Math.floor(SK.cell*1.15));
-  POT.x = Math.floor(((R*2 + 30) + SK.ox)/2 - (4*(POT.w + 6) - 6)/2); POT.y = H - 14 - POT.h;
+  POT.x = Math.floor(W/2 - (4*(POT.w + 6) - 6)/2); POT.y = SK.oy - POT.h - 8;
   BAGBTN.s = STASHBTN.s = Math.max(40, Math.min(50, Math.floor(H*0.12)));
   BAGBTN.x = 12; BAGBTN.y = 12;
   STASHBTN.x = 12 + BAGBTN.s + 8; STASHBTN.y = 12;
@@ -565,7 +570,19 @@ function panelDown(id, px, py){
   if(!inPanels(px, py)){ panel = 0; sel = null; }
 }
 function onDown(id, px, py){
-  if(!started){ if(inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){ started = true; time = 0; } return; }
+  if(!started){
+    if(screenMode==='menu' && inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){screenMode='custom';return;}
+    if(screenMode==='custom'){
+      if(inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){customStyle=(customStyle+1)%3;return;}
+      if(inRect(px,py,flowBtn.x,flowBtn.y,flowBtn.w,flowBtn.h)){screenMode='class';return;}
+      if(inRect(px,py,backBtn.x,backBtn.y,backBtn.w,backBtn.h)){screenMode='menu';return;}
+    } else if(screenMode==='class'){
+      for(const r of classRects){if(inRect(px,py,r.x,r.y,r.w,r.h)){setClass(r.name);return;}}
+      if(inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){started=true;time=0;restart();return;}
+      if(inRect(px,py,backBtn.x,backBtn.y,backBtn.w,backBtn.h)){screenMode='custom';return;}
+    }
+    return;
+  }
   if(player.dead){ if(time - deadTime > 0.6) restart(); return; }
   if(panel){ panelDown(id, px, py); return; }
   if(inRect(px,py,BAGBTN.x,BAGBTN.y,BAGBTN.s,BAGBTN.s)){ openPanel(1); return; }
@@ -635,32 +652,49 @@ function stoneBox(x, y, w, h, glow){
 const startBtn = { x:0, y:0, w:220, h:56 };
 const embers = [];
 for(let i=0;i<60;i++){ embers.push({ x:Math.random(), y:Math.random(), s:0.05+Math.random()*0.1, r:1+Math.random()*2.2, p:Math.random()*6 }); }
-function drawStart(dt){
-  const g = ctx.createLinearGradient(0, 0, 0, H);
-  g.addColorStop(0, '#050506'); g.addColorStop(0.6, '#111215'); g.addColorStop(1, '#1d1517');
-  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
-  for(const e of embers){
-    e.y -= e.s*dt; if(e.y < -0.05){ e.y = 1.05; e.x = Math.random(); }
-    const x = e.x*W + Math.sin(time*1.5 + e.p)*12, y = e.y*H;
-    ctx.fillStyle = 'rgba(255,' + (110 + Math.floor(Math.sin(time*3 + e.p)*40)) + ',40,0.75)';
-    ctx.beginPath(); ctx.arc(x, y, e.r, 0, Math.PI*2); ctx.fill();
-  }
-  const m = Math.min(W, H);
-  ctx.textAlign = 'center';
-  ctx.fillStyle = C.iron; ctx.font = 'bold ' + Math.round(m*0.07) + 'px Georgia';
-  ctx.fillText('CINZAS', W/2, H*0.30);
-  ctx.fillStyle = C.text; ctx.font = 'bold ' + Math.round(m*0.13) + 'px Georgia';
-  ctx.fillText('DE VALDORIA', W/2, H*0.30 + m*0.14);
-  ctx.strokeStyle = C.iron; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(W*0.3, H*0.30 + m*0.18); ctx.lineTo(W*0.7, H*0.30 + m*0.18); ctx.stroke();
-  startBtn.w = Math.min(260, W*0.5); startBtn.h = 56; startBtn.x = W/2 - startBtn.w/2; startBtn.y = H*0.70;
-  stoneBox(startBtn.x, startBtn.y, startBtn.w, startBtn.h, C.ironLight);
-  ctx.fillStyle = C.text; ctx.font = 'bold 26px Georgia'; ctx.textAlign = 'center';
-  ctx.fillText('Jogar', W/2, startBtn.y + startBtn.h/2 + 9);
-  ctx.fillStyle = C.dim; ctx.font = '14px Georgia';
-  ctx.fillText('Segure e arraste para andar · Toque num poder e arraste para mirar', W/2, startBtn.y + startBtn.h + 28);
-}
 
+let screenMode = 'menu';
+let chosenClass = 'Mago';
+let customStyle = 0;
+function setClass(name){
+  chosenClass = name;
+  staff.visible = name === 'Mago' || name === 'Bombardeiro';
+  flame.visible = name === 'Mago';
+  shieldRing.visible = name === 'Lanceiro';
+  hero.scale.setScalar(1 + customStyle*0.035);
+  say('Classe: ' + name);
+}
+function drawStart(dt){
+  const g = ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'#07080a'); g.addColorStop(0.65,'#171a20'); g.addColorStop(1,'#08090b');
+  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
+  // silhueta das ruínas
+  ctx.fillStyle='#101216';
+  for(let i=0;i<9;i++){ const x=i*W/8; const h=H*(0.18+(i%3)*0.07); ctx.fillRect(x,H*0.55-h,W/10,h); ctx.fillRect(x+W/50,H*0.55-h-12,W/16,18); }
+  for(const e of embers){ e.y-=e.s*dt; if(e.y < -0.05){e.y=1.05;e.x=Math.random();} ctx.fillStyle='rgba(170,105,72,.42)';ctx.beginPath();ctx.arc(e.x*W,e.y*H,e.r,0,Math.PI*2);ctx.fill(); }
+  const m=Math.min(W,H); ctx.textAlign='center';
+  ctx.fillStyle='#aeb6c1';ctx.font='bold '+Math.round(m*.085)+'px Georgia';
+  ctx.fillText('CINZAS DE VALDORIA',W/2,H*.23);
+  const bw=Math.min(290,W*.62), bh=48, bx=(W-bw)/2;
+  function btn(y,label){ stoneBox(bx,y,bw,bh,C.ironLight);ctx.fillStyle=C.text;ctx.font='bold 20px Georgia';ctx.fillText(label,W/2,y+31); }
+  if(screenMode==='menu'){ btn(H*.68,'JOGAR'); startBtn.x=bx;startBtn.y=H*.68;startBtn.w=bw;startBtn.h=bh; }
+  else if(screenMode==='custom'){
+    ctx.fillStyle=C.text;ctx.font='bold 22px Georgia';ctx.fillText('PERSONALIZAÇÃO',W/2,H*.36);
+    ctx.font='16px Georgia';ctx.fillStyle=C.ironLight;ctx.fillText('Visual: '+['Capuz sombrio','Cabelo curto','Armadura antiga'][customStyle%3],W/2,H*.48);
+    btn(H*.58,'ALTERAR VISUAL');btn(H*.70,'AVANÇAR');btn(H*.82,'VOLTAR');
+    startBtn={x:bx,y:H*.58,w:bw,h:bh}; flowBtn={x:bx,y:H*.70,w:bw,h:bh}; backBtn={x:bx,y:H*.82,w:bw,h:bh};
+  } else {
+    ctx.fillStyle=C.text;ctx.font='bold 22px Georgia';ctx.fillText('ESCOLHA SUA CLASSE',W/2,H*.34);
+    const names=['Mago','Espadachim','Lanceiro','Bombardeiro'];
+    const desc=['Magia e alcance','Dano e mobilidade','Alcance e defesa','Dano em área'];
+    const cw=Math.min(270,W*.72), ch=48, gap=9, x=(W-cw)/2, y=H*.40;
+    names.forEach((n,i)=>{stoneBox(x,y+i*(ch+gap),cw,ch,n===chosenClass?C.ironLight:null);ctx.fillStyle=C.text;ctx.font='bold 16px Georgia';ctx.fillText(n+' — '+desc[i],W/2,y+i*(ch+gap)+29);});
+    btn(H*.83,'JOGAR'); startBtn={x:bx,y:H*.83,w:bw,h:bh};
+    classRects=names.map((n,i)=>({name:n,x,y:y+i*(ch+gap),w:cw,h:ch}));
+    backBtn={x:bx,y:H*.91,w:bw,h:bh};
+  }
+}
+let flowBtn={x:0,y:0,w:0,h:0}, backBtn={x:0,y:0,w:0,h:0}, classRects=[];
 // ---------- Atualização do jogo ----------
 let last = performance.now();
 let spawnT = 0;
@@ -879,7 +913,7 @@ function drawRail(){
   ctx.fillStyle = C.ironLight;
   for(let x = x0+12; x < x1-6; x += 28){ ctx.beginPath(); ctx.arc(x, y+h/2, 1.8, 0, Math.PI*2); ctx.fill(); }
 }
-const POT_COL = ['#e0353a', '#3f78e0', '#e0952a', '#8a4fd1'];
+const POT_COL = ['#a72e35', '#426cae', '#747d89', '#75618d'];
 function archPath(x, y, w, h){
   ctx.beginPath(); ctx.moveTo(x, y+h); ctx.lineTo(x, y + w/2);
   ctx.arc(x + w/2, y + w/2, w/2, Math.PI, 0);
@@ -994,7 +1028,7 @@ function drawHUD(){
   drawOrb(W-R-14, H-R-14, R, player.mp/player.mpMax, '#4b8bff', '#122a66', Math.floor(player.mp) + '', '#080a12');
   for(let i=0;i<4;i++) drawPotionSlot(i);
 
-  // seis espaços de poder ao lado da bola de mana
+  // sete espaços de habilidade em duas fileiras
   for(let i=0;i<SKILLS.length;i++){
     const gx = i % SK.cols, gy = Math.floor(i / SK.cols);
     const x = SK.ox + gx*SK.cell, y = SK.oy + gy*SK.cell;
