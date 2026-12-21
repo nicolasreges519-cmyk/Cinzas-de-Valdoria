@@ -687,7 +687,21 @@ function drawStart(dt){
   }
   const m=Math.min(W,H);ctx.textAlign='center';
   const bw=Math.min(290,W*.66),bh=48,bx=(W-bw)/2;
-  function btn(y,label,active=false){stoneBox(bx,y,bw,bh,active?C.ironLight:null);ctx.fillStyle=C.text;ctx.font='bold 18px Georgia';ctx.fillText(label,W/2,y+30);}
+  function btn(y,label,active=false){
+    const x=(W-bw)/2, radius=Math.min(12,bh*.25);
+    ctx.save();
+    function plate(px,py,pw,ph,fill,stroke,lw){
+      ctx.beginPath();ctx.moveTo(px+radius,py);ctx.lineTo(px+pw-radius,py);ctx.quadraticCurveTo(px+pw,py,px+pw,py+radius);ctx.lineTo(px+pw,py+ph-radius);ctx.quadraticCurveTo(px+pw,py+ph,px+pw-radius,py+ph);ctx.lineTo(px+radius,py+ph);ctx.quadraticCurveTo(px,py+ph,px,py+ph-radius);ctx.lineTo(px,py+radius);ctx.quadraticCurveTo(px,py,px+radius,py);ctx.closePath();ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=lw;ctx.stroke();
+    }
+    ctx.shadowColor='rgba(0,0,0,.48)';ctx.shadowBlur=14;ctx.shadowOffsetY=5;
+    plate(x+4,y+5,bw-8,bh,'rgba(8,11,16,.48)','rgba(220,230,242,.18)',1);
+    ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+    plate(x+2,y+2,bw-4,bh,'rgba(145,157,174,.13)','rgba(225,234,245,.3)',1);
+    plate(x,y,bw,bh,active?'rgba(190,202,218,.22)':'rgba(150,163,180,.16)',active?'rgba(239,245,252,.68)':'rgba(220,230,242,.48)',1.25);
+    ctx.fillStyle='rgba(255,255,255,.07)';ctx.fillRect(x+radius,y+2,bw-radius*2,Math.max(2,bh*.22));
+    ctx.fillStyle=C.text;ctx.shadowColor='rgba(225,235,248,.22)';ctx.shadowBlur=5;ctx.font='bold 18px Georgia';ctx.textAlign='center';ctx.fillText(label,W/2,y+bh*.64);
+    ctx.restore();
+  }
   function smallText(t,y,size=14){ctx.fillStyle=C.ironLight;ctx.font=size+'px Georgia';ctx.fillText(t,W/2,y);}
   if(screenMode==='menu'){
     const pw=Math.min(270,W*.70),ph=Math.max(48,Math.min(58,H*.078)),px=(W-pw)/2,py=H*.765;
@@ -1258,18 +1272,30 @@ function drawPanels(){
 // ---------- Quadro ----------
 let lastFilter = '';
 function frame(now){
-  const dt = Math.min(0.05, (now - last)/1000); last = now;
-  ctx.clearRect(0, 0, W, H);
-  if(!started){ time += dt; drawStart(dt); requestAnimationFrame(frame); return; }
-  update(dt);
-  syncScene();
-  const flt = panel ? 'blur(5px) brightness(0.45)' : 'none';
-  if(flt !== lastFilter){ glCv.style.filter = flt; lastFilter = flt; }
-  renderer.render(scene, camera);
-  drawWorldOverlays();
-  drawHUD();
-  if(panel) drawPanels();
-  if(player.dead) drawDead();
+  const dt = Math.min(0.05, Math.max(0, (now - last)/1000)); last = now;
+  try{
+    ctx.clearRect(0, 0, W, H);
+    if(!started){ time += dt; drawStart(dt); }
+    else {
+      update(dt);
+      syncScene();
+      const flt = panel ? 'blur(5px) brightness(0.45)' : 'none';
+      if(flt !== lastFilter){ glCv.style.filter = flt; lastFilter = flt; }
+      renderer.render(scene, camera);
+      drawWorldOverlays();
+      drawHUD();
+      if(panel) drawPanels();
+      if(player.dead) drawDead();
+    }
+  }catch(err){
+    console.error('Valdoria frame error:',err);
+    ctx.clearRect(0,0,W,H);
+    ctx.fillStyle='#090a0d';ctx.fillRect(0,0,W,H);
+    ctx.textAlign='center';ctx.fillStyle='#e6e9ee';ctx.font='bold 18px Georgia';
+    ctx.fillText('Valdoria encontrou uma falha temporária.',W/2,H/2-8);
+    ctx.fillStyle='#a3a9b3';ctx.font='14px Georgia';
+    ctx.fillText('Toque em JOGAR novamente ou recarregue a página.',W/2,H/2+20);
+  }
   requestAnimationFrame(frame);
 }
 
