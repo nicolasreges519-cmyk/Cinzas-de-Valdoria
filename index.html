@@ -569,30 +569,38 @@ function panelDown(id, px, py){
   }
   if(!inPanels(px, py)){ panel = 0; sel = null; }
 }
-function onDown(id, px, py){
+function onDown(id,px,py){
   if(!started){
-    if(screenMode==='menu' && inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){screenMode='custom';return;}
-    if(screenMode==='custom'){
-      if(inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){customStyle=(customStyle+1)%3;return;}
+    if(screenMode==='menu'&&inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){screenMode='select';return;}
+    if(screenMode==='select'){
+      for(const r of characterRects){if(inRect(px,py,r.x,r.y,r.w,r.h)){selectedCharacter=r.index;const c=savedCharacters[r.index];if(c&&c.className){setClass(c.className);screenMode='class';}return;}}
+      if(inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){screenMode='custom';return;}
+    }else if(screenMode==='custom'){
+      for(const r of customTabRects){if(inRect(px,py,r.x,r.y,r.w,r.h)){customTab=r.index;return;}}
+      if(inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){customOptions[customTab]=(customOptions[customTab]+1)%3;customStyle=customOptions.reduce((a,b)=>a+b,0);hero.scale.setScalar(1+customStyle*.018);return;}
       if(inRect(px,py,flowBtn.x,flowBtn.y,flowBtn.w,flowBtn.h)){screenMode='class';return;}
-      if(inRect(px,py,backBtn.x,backBtn.y,backBtn.w,backBtn.h)){screenMode='menu';return;}
-    } else if(screenMode==='class'){
+      if(inRect(px,py,backBtn.x,backBtn.y,backBtn.w,backBtn.h)){screenMode='select';return;}
+    }else if(screenMode==='class'){
       for(const r of classRects){if(inRect(px,py,r.x,r.y,r.w,r.h)){setClass(r.name);return;}}
-      if(inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){started=true;time=0;restart();return;}
+      if(inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){
+        started=true;time=0;restart();
+        const record={name:'Aventureiro '+(savedCharacters.length+1),className:chosenClass,level:1};
+        savedCharacters.push(record);selectedCharacter=savedCharacters.length-1;
+        try{localStorage.setItem('valdoriaCharacters',JSON.stringify(savedCharacters));}catch(e){}
+        return;
+      }
       if(inRect(px,py,backBtn.x,backBtn.y,backBtn.w,backBtn.h)){screenMode='custom';return;}
     }
     return;
   }
-  if(player.dead){ if(time - deadTime > 0.6) restart(); return; }
-  if(panel){ panelDown(id, px, py); return; }
-  if(inRect(px,py,BAGBTN.x,BAGBTN.y,BAGBTN.s,BAGBTN.s)){ openPanel(1); return; }
-  if(inRect(px,py,STASHBTN.x,STASHBTN.y,STASHBTN.s,STASHBTN.s)){ openPanel(2); return; }
-  const pi = potionAt(px, py);
-  if(pi >= 0){ usePotionSlot(pi); return; }
-  const si = skillAt(px, py);
-  if(si >= 0){ tapSkill(si); return; }
-  if(selSkill >= 0 && !aimTouch){ aimTouch = { id, sx:px, sy:py, x:px, y:py }; return; }
-  if(!moveTouch){ moveTouch = { id, ox:px, oy:py, x:px, y:py }; player.mvx = 0; player.mvz = 0; }
+  if(player.dead){if(time-deadTime>.6)restart();return;}
+  if(panel){panelDown(id,px,py);return;}
+  if(inRect(px,py,BAGBTN.x,BAGBTN.y,BAGBTN.s,BAGBTN.s)){openPanel(1);return;}
+  if(inRect(px,py,STASHBTN.x,STASHBTN.y,STASHBTN.s,STASHBTN.s)){openPanel(2);return;}
+  const pi=potionAt(px,py);if(pi>=0){usePotionSlot(pi);return;}
+  const si=skillAt(px,py);if(si>=0){tapSkill(si);return;}
+  if(selSkill>=0&&!aimTouch){aimTouch={id,sx:px,sy:py,x:px,y:py};return;}
+  if(!moveTouch){moveTouch={id,ox:px,oy:py,x:px,y:py};player.mvx=0;player.mvz=0;}
 }
 function onMove(id, px, py){
   if(moveTouch && moveTouch.id === id && !panel){ moveTouch.x = px; moveTouch.y = py; applyMove(moveTouch); }
@@ -628,9 +636,9 @@ cv.addEventListener('mousedown', e => { mouseDown = true; onDown(0, e.clientX, e
 cv.addEventListener('mousemove', e => { if(mouseDown) onMove(0, e.clientX, e.clientY); });
 window.addEventListener('mouseup', e => { if(mouseDown){ mouseDown = false; onUp(0, e.clientX, e.clientY); } });
 window.addEventListener('keydown', e => {
-  if(!started){ if(e.key === 'Enter') started = true; return; }
+  if(!started){ if(e.key === 'Enter' && screenMode==='menu') screenMode='select'; return; }
   const n = parseInt(e.key, 10);
-  if(n >= 1 && n <= 6 && !panel) tapSkill(n-1);
+  if(n >= 1 && n <= 7 && !panel) tapSkill(n-1);
   if(e.key === 'q') drinkPotion();
   if(e.key === 'i') openPanel(1);
   if(e.key === 'b') openPanel(2);
@@ -665,35 +673,50 @@ function setClass(name){
   say('Classe: ' + name);
 }
 function drawStart(dt){
-  const g = ctx.createLinearGradient(0,0,0,H);
-  g.addColorStop(0,'#07080a'); g.addColorStop(0.65,'#171a20'); g.addColorStop(1,'#08090b');
-  ctx.fillStyle=g; ctx.fillRect(0,0,W,H);
-  // silhueta das ruínas
+  const g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#07080a');g.addColorStop(.62,'#171a20');g.addColorStop(1,'#08090b');
+  ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+  // Ruínas e atmosfera de cinzas
   ctx.fillStyle='#101216';
-  for(let i=0;i<9;i++){ const x=i*W/8; const h=H*(0.18+(i%3)*0.07); ctx.fillRect(x,H*0.55-h,W/10,h); ctx.fillRect(x+W/50,H*0.55-h-12,W/16,18); }
-  for(const e of embers){ e.y-=e.s*dt; if(e.y < -0.05){e.y=1.05;e.x=Math.random();} ctx.fillStyle='rgba(170,105,72,.42)';ctx.beginPath();ctx.arc(e.x*W,e.y*H,e.r,0,Math.PI*2);ctx.fill(); }
-  const m=Math.min(W,H); ctx.textAlign='center';
-  ctx.fillStyle='#aeb6c1';ctx.font='bold '+Math.round(m*.085)+'px Georgia';
-  ctx.fillText('CINZAS DE VALDORIA',W/2,H*.23);
-  const bw=Math.min(290,W*.62), bh=48, bx=(W-bw)/2;
-  function btn(y,label){ stoneBox(bx,y,bw,bh,C.ironLight);ctx.fillStyle=C.text;ctx.font='bold 20px Georgia';ctx.fillText(label,W/2,y+31); }
-  if(screenMode==='menu'){ btn(H*.68,'JOGAR'); startBtn.x=bx;startBtn.y=H*.68;startBtn.w=bw;startBtn.h=bh; }
-  else if(screenMode==='custom'){
-    ctx.fillStyle=C.text;ctx.font='bold 22px Georgia';ctx.fillText('PERSONALIZAÇÃO',W/2,H*.36);
-    ctx.font='16px Georgia';ctx.fillStyle=C.ironLight;ctx.fillText('Visual: '+['Capuz sombrio','Cabelo curto','Armadura antiga'][customStyle%3],W/2,H*.48);
-    btn(H*.58,'ALTERAR VISUAL');btn(H*.70,'AVANÇAR');btn(H*.82,'VOLTAR');
-    startBtn={x:bx,y:H*.58,w:bw,h:bh}; flowBtn={x:bx,y:H*.70,w:bw,h:bh}; backBtn={x:bx,y:H*.82,w:bw,h:bh};
-  } else {
-    ctx.fillStyle=C.text;ctx.font='bold 22px Georgia';ctx.fillText('ESCOLHA SUA CLASSE',W/2,H*.34);
+  for(let i=0;i<11;i++){const x=i*W/10,h=H*(.18+(i%4)*.055);ctx.fillRect(x,H*.62-h,W/11,h);ctx.fillRect(x+W/65,H*.62-h-12,W/18,18);}
+  for(const e of embers){e.y-=e.s*dt;if(e.y<-.05){e.y=1.05;e.x=Math.random();}ctx.fillStyle='rgba(170,105,72,.35)';ctx.beginPath();ctx.arc(e.x*W,e.y*H,e.r,0,Math.PI*2);ctx.fill();}
+  const m=Math.min(W,H);ctx.textAlign='center';
+  ctx.fillStyle='#c0c6ce';ctx.font='bold '+Math.round(m*.075)+'px Georgia';ctx.fillText('CINZAS DE VALDORIA',W/2,H*.16);
+  ctx.fillStyle='#777f89';ctx.font='italic '+Math.max(12,Math.round(m*.022))+'px Georgia';ctx.fillText('AS CINZAS NUNCA ESQUECEM',W/2,H*.205);
+  const bw=Math.min(290,W*.66),bh=46,bx=(W-bw)/2;
+  function btn(y,label,active=false){stoneBox(bx,y,bw,bh,active?C.ironLight:null);ctx.fillStyle=C.text;ctx.font='bold 18px Georgia';ctx.fillText(label,W/2,y+29);}
+  function smallText(t,y,size=14){ctx.fillStyle=C.ironLight;ctx.font=size+'px Georgia';ctx.fillText(t,W/2,y);}
+  if(screenMode==='menu'){
+    btn(H*.66,'JOGAR',true);startBtn.x=bx;startBtn.y=H*.66;startBtn.w=bw;startBtn.h=bh;
+    smallText('Uma jornada pelas terras esquecidas',H*.78,13);
+  } else if(screenMode==='select'){
+    ctx.fillStyle=C.text;ctx.font='bold 22px Georgia';ctx.fillText('SELECIONE SEU PERSONAGEM',W/2,H*.30);
+    const names=savedCharacters.length?savedCharacters:['Novo personagem'];
+    const ch=Math.min(52,H*.09),cw=Math.min(330,W*.78),x=(W-cw)/2,y=H*.38;
+    characterRects=names.map((c,i)=>{const r={x,y:y+i*(ch+8),w:cw,h:ch,index:i};stoneBox(r.x,r.y,r.w,r.h,i===selectedCharacter?C.ironLight:null);ctx.fillStyle=C.text;ctx.font='bold 15px Georgia';ctx.fillText(c.name||'Aventureiro',W/2,r.y+21);ctx.fillStyle=C.dim;ctx.font='12px Georgia';ctx.fillText((c.className||'Sem classe')+' • nível '+(c.level||1),W/2,r.y+39);return r;});
+    btn(Math.min(H*.78,y+names.length*(ch+8)+10),'NOVO PERSONAGEM');startBtn={x:bx,y:Math.min(H*.78,y+names.length*(ch+8)+10),w:bw,h:bh};
+    backBtn={x:0,y:0,w:0,h:0};
+  } else if(screenMode==='custom'){
+    ctx.fillStyle=C.text;ctx.font='bold 22px Georgia';ctx.fillText('PERSONALIZAÇÃO',W/2,H*.29);
+    const labels=['CABELO / CAPUZ','CORES','TOM DE PELE','PORTE FÍSICO'];const tw=Math.min(145,(W-30)/2),th=35,gap=8,tx=(W-(tw*2+gap))/2,ty=H*.36;
+    customTabRects=labels.map((lab,i)=>{const x=tx+(i%2)*(tw+gap),y=ty+Math.floor(i/2)*(th+6);stoneBox(x,y,tw,th,customTab===i?C.ironLight:null);ctx.fillStyle=C.text;ctx.font='bold 11px Georgia';ctx.fillText(lab,x+tw/2,y+22);return{x,y,w:tw,h:th,index:i};});
+    const opts=[['Capuz sombrio','Cabelo curto','Cabelo longo'],['Carvão','Cinza aço','Prata fria'],['Pálida','Oliva','Morena'],['Ágil','Equilibrado','Robusto']];
+    const current=opts[customTab][customOptions[customTab]%opts[customTab].length];
+    smallText('VISUAL: '+current,H*.62,16);
+    btn(H*.68,'ALTERAR OPÇÃO');btn(H*.78,'AVANÇAR',true);btn(H*.88,'VOLTAR');
+    startBtn={x:bx,y:H*.68,w:bw,h:bh};flowBtn={x:bx,y:H*.78,w:bw,h:bh};backBtn={x:bx,y:H*.88,w:bw,h:bh};
+  } else if(screenMode==='class'){
+    ctx.fillStyle=C.text;ctx.font='bold 22px Georgia';ctx.fillText('ESCOLHA SUA CLASSE',W/2,H*.28);
     const names=['Mago','Espadachim','Lanceiro','Bombardeiro'];
-    const desc=['Magia e alcance','Dano e mobilidade','Alcance e defesa','Dano em área'];
-    const cw=Math.min(270,W*.72), ch=48, gap=9, x=(W-cw)/2, y=H*.40;
-    names.forEach((n,i)=>{stoneBox(x,y+i*(ch+gap),cw,ch,n===chosenClass?C.ironLight:null);ctx.fillStyle=C.text;ctx.font='bold 16px Georgia';ctx.fillText(n+' — '+desc[i],W/2,y+i*(ch+gap)+29);});
-    btn(H*.83,'JOGAR'); startBtn={x:bx,y:H*.83,w:bw,h:bh};
-    classRects=names.map((n,i)=>({name:n,x,y:y+i*(ch+gap),w:cw,h:ch}));
-    backBtn={x:bx,y:H*.89,w:bw,h:bh};
+    const desc=['Magia e alcance • Cajado e lanterna','Dano e mobilidade • Espada','Alcance e defesa • Lança','Explosões e dano em área'];
+    const cw=Math.min(350,W*.84),ch=Math.min(61,H*.105),gap=7,x=(W-cw)/2,y=H*.34;
+    classRects=names.map((n,i)=>{const r={name:n,x,y:y+i*(ch+gap),w:cw,h:ch};stoneBox(x,r.y,cw,ch,n===chosenClass?C.ironLight:null);ctx.textAlign='center';ctx.fillStyle=C.text;ctx.font='bold 16px Georgia';ctx.fillText(n,W/2,r.y+23);ctx.fillStyle=C.dim;ctx.font='11px Georgia';ctx.fillText(desc[i],W/2,r.y+43);return r;});
+    btn(H*.82,'JOGAR',true);startBtn={x:bx,y:H*.82,w:bw,h:bh};btn(H*.91,'VOLTAR');backBtn={x:bx,y:H*.91,w:bw,h:bh};
   }
 }
+let flowBtn={x:0,y:0,w:0,h:0}, backBtn={x:0,y:0,w:0,h:0}, classRects=[],characterRects=[],customTabRects=[];
+let savedCharacters=[];let selectedCharacter=0;let customTab=0;let customOptions=[0,0,0,0];
+try{savedCharacters=JSON.parse(localStorage.getItem('valdoriaCharacters')||'[]');if(!Array.isArray(savedCharacters))savedCharacters=[];}catch(e){savedCharacters=[];}
+
 let flowBtn={x:0,y:0,w:0,h:0}, backBtn={x:0,y:0,w:0,h:0}, classRects=[];
 // ---------- Atualização do jogo ----------
 let last = performance.now();
@@ -1071,6 +1094,10 @@ function drawHUD(){
   stoneBox(STASHBTN.x, STASHBTN.y, STASHBTN.s, STASHBTN.s); drawChestIcon(STASHBTN.x, STASHBTN.y, STASHBTN.s);
 
   drawMinimap();
+  // Informações discretas no centro superior
+  ctx.textAlign='center';ctx.fillStyle='rgba(12,13,16,.78)';ctx.fillRect(W*.34,8,W*.32,36);
+  ctx.fillStyle=C.ironLight;ctx.font='bold 12px Georgia';ctx.fillText('NÍVEL '+(1+Math.floor(kills/8))+'   •   OURO '+(kills*3),W/2,22);
+  ctx.fillStyle=C.dim;ctx.fillRect(W*.39,28,W*.22,4);ctx.fillStyle=C.ironLight;ctx.fillRect(W*.39,28,W*.22*Math.min(1,(kills%8)/8),4);
 
   if(toast.t > 0){
     ctx.globalAlpha = Math.min(1, toast.t*2);
@@ -1089,6 +1116,13 @@ function drawHUD(){
   }
 }
 function drawWorldOverlays(){
+  const boss=monsters.find(m=>m.big);
+  if(boss){
+    const bw=Math.min(330,W*.58),bh=12,bx=(W-bw)/2,by=H*.075;
+    ctx.fillStyle='rgba(5,5,7,.82)';ctx.fillRect(bx-12,by-24,bw+24,43);
+    ctx.textAlign='center';ctx.fillStyle='#c5c9cf';ctx.font='bold 12px Georgia';ctx.fillText('GUARDIÃO DAS RUÍNAS',W/2,by-8);
+    ctx.fillStyle='#08090b';ctx.fillRect(bx,by,bw,bh);ctx.fillStyle='#777f89';ctx.fillRect(bx,by,bw*(boss.hp/boss.hpMax),bh);ctx.strokeStyle=C.ironLight;ctx.strokeRect(bx+.5,by+.5,bw-1,bh-1);
+  }
   for(const m of monsters){
     if(m.hp >= m.hpMax) continue;
     const p = worldToScreen(m.x, m.r*2 + 0.4, m.z);
