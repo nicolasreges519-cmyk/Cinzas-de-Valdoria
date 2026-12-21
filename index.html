@@ -727,7 +727,6 @@ let flowBtn={x:0,y:0,w:0,h:0}, backBtn={x:0,y:0,w:0,h:0}, classRects=[],characte
 let savedCharacters=[];let selectedCharacter=0;let customTab=0;let customOptions=[0,0,0,0];
 try{savedCharacters=JSON.parse(localStorage.getItem('valdoriaCharacters')||'[]');if(!Array.isArray(savedCharacters))savedCharacters=[];}catch(e){savedCharacters=[];}
 
-let flowBtn={x:0,y:0,w:0,h:0}, backBtn={x:0,y:0,w:0,h:0}, classRects=[];
 // ---------- Atualização do jogo ----------
 let last = performance.now();
 let spawnT = 0;
