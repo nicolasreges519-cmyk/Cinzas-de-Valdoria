@@ -343,8 +343,8 @@ function drinkMana(){
 function usePotionSlot(i){
   if(i === 0) drinkPotion();
   else if(i === 1) drinkMana();
-  else if(i === 2 && potions>0){potions--;player.hp=Math.min(player.hpMax,player.hp+25);say('Poção menor usada');}
-  else if(i === 3 && manaPotions>0){manaPotions--;player.mp=Math.min(player.mpMax,player.mp+20);say('Essência usada');}
+  else if(i === 2) drinkPotion();
+  else if(i === 3) drinkMana();
   else say('Sem poções neste espaço');
 }
 function potionAt(px, py){
@@ -878,6 +878,26 @@ function itemDesc(it){
 
 // ---------- Orbes góticas, trilho e poções ----------
 function drawOrb(cx, cy, r, frac, c1, c2, label, empty){
+  // Escultura ornamental original em silhueta: cavaleiro à esquerda e anja à direita.
+  const left = cx < W/2;
+  ctx.save();
+  ctx.fillStyle = '#30343b'; ctx.strokeStyle = '#818995'; ctx.lineWidth = 2;
+  const sx = left ? cx-r*1.15 : cx+r*1.15, sy = cy+r*0.12, dir = left ? -1 : 1;
+  // base e corpo da estátua
+  ctx.beginPath(); ctx.ellipse(sx,sy+r*.67,r*.34,r*.12,0,0,Math.PI*2);ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.moveTo(sx-r*.22,sy+r*.55);ctx.lineTo(sx-r*.18,sy+r*.02);ctx.lineTo(sx,sy-r*.24);ctx.lineTo(sx+r*.18,sy+r*.02);ctx.lineTo(sx+r*.22,sy+r*.55);ctx.closePath();ctx.fill();ctx.stroke();
+  ctx.beginPath();ctx.arc(sx,sy-r*.35,r*.15,0,Math.PI*2);ctx.fill();ctx.stroke();
+  if(left){
+    // elmo e espada do guardião
+    ctx.beginPath();ctx.moveTo(sx-r*.18,sy-r*.39);ctx.lineTo(sx,sy-r*.65);ctx.lineTo(sx+r*.18,sy-r*.39);ctx.closePath();ctx.fill();ctx.stroke();
+    ctx.beginPath();ctx.moveTo(sx+r*.26,sy+r*.35);ctx.lineTo(sx+r*.55,sy-r*.42);ctx.moveTo(sx+r*.43,sy-r*.1);ctx.lineTo(sx+r*.63,sy-r*.02);ctx.stroke();
+  }else{
+    // asa aberta da anja atrás da esfera
+    ctx.beginPath();ctx.moveTo(sx-r*.12,sy+r*.12);ctx.quadraticCurveTo(sx-r*.85,sy-r*.85,sx-r*.45,sy-r*1.0);ctx.quadraticCurveTo(sx+r*.02,sy-r*.72,sx+r*.12,sy+r*.15);ctx.fill();ctx.stroke();
+    for(let k=0;k<4;k++){ctx.beginPath();ctx.moveTo(sx-r*.12,sy+r*.05);ctx.quadraticCurveTo(sx-r*(.65-k*.08),sy-r*(.62-k*.1),sx-r*(.42-k*.05),sy-r*(.72-k*.08));ctx.stroke();}
+    ctx.beginPath();ctx.arc(sx,sy-r*.58,r*.22,Math.PI,Math.PI*2);ctx.stroke();
+  }
+  ctx.restore();
   ctx.fillStyle = C.black; ctx.beginPath(); ctx.arc(cx, cy, r+15, 0, Math.PI*2); ctx.fill();
   // espinhos góticos em volta do aro
   ctx.fillStyle = C.ironDark; ctx.strokeStyle = C.iron; ctx.lineWidth = 1;
@@ -921,8 +941,8 @@ function archPath(x, y, w, h){
 }
 function drawPotionSlot(i){
   const x = POT.x + i*(POT.w + 6), y = POT.y, w = POT.w, h = POT.h;
-  const count = i === 0 ? potions : (i === 1 ? manaPotions : 0);
-  const live = i < 2, avail = live && count > 0;
+  const count = i === 0 || i === 2 ? potions : manaPotions;
+  const live = true, avail = count > 0;
   const g = ctx.createLinearGradient(x, y, x, y+h); g.addColorStop(0, C.panel2); g.addColorStop(1, C.black);
   archPath(x, y, w, h); ctx.fillStyle = g; ctx.fill();
   ctx.strokeStyle = live ? C.ironLight : C.iron; ctx.lineWidth = 2; archPath(x+1, y+1, w-2, h-2); ctx.stroke();
