@@ -690,14 +690,25 @@ function drawStart(dt){
   function btn(y,label,active=false){stoneBox(bx,y,bw,bh,active?C.ironLight:null);ctx.fillStyle=C.text;ctx.font='bold 18px Georgia';ctx.fillText(label,W/2,y+30);}
   function smallText(t,y,size=14){ctx.fillStyle=C.ironLight;ctx.font=size+'px Georgia';ctx.fillText(t,W/2,y);}
   if(screenMode==='menu'){
-    const pw=Math.min(250,W*.62),ph=Math.max(44,Math.min(54,H*.075)),px=(W-pw)/2,py=H*.765;
+    const pw=Math.min(270,W*.70),ph=Math.max(48,Math.min(58,H*.078)),px=(W-pw)/2,py=H*.765;
     const rr=Math.min(ph/2,28);
-    ctx.save();ctx.shadowColor='rgba(0,0,0,.55)';ctx.shadowBlur=18;ctx.shadowOffsetY=5;
-    ctx.beginPath();ctx.moveTo(px+rr,py);ctx.lineTo(px+pw-rr,py);ctx.quadraticCurveTo(px+pw,py,px+pw,py+rr);ctx.lineTo(px+pw,py+ph-rr);ctx.quadraticCurveTo(px+pw,py+ph,px+pw-rr,py+ph);ctx.lineTo(px+rr,py+ph);ctx.quadraticCurveTo(px,py+ph,px,py+ph-rr);ctx.lineTo(px,py+rr);ctx.quadraticCurveTo(px,py,px+rr,py);ctx.closePath();
-    ctx.fillStyle='rgba(205,214,225,.19)';ctx.fill();ctx.shadowBlur=0;ctx.strokeStyle='rgba(235,241,248,.55)';ctx.lineWidth=1.5;ctx.stroke();
-    ctx.fillStyle='rgba(255,255,255,.08)';ctx.fillRect(px+ph/2,py+2,pw-ph,2);
-    ctx.fillStyle='#f0f2f5';ctx.font='bold '+Math.max(16,Math.round(m*.034))+'px Georgia';ctx.textAlign='center';ctx.fillText('JOGAR',W/2,py+ph*.64);ctx.restore();
-    startBtn.x=px;startBtn.y=py;startBtn.w=pw;startBtn.h=ph;
+    // Pilha de placas translúcidas: vidro fosco, bordas frias e profundidade.
+    function glassPlate(x,y,w,h,fill,stroke,line=1){
+      ctx.beginPath();ctx.moveTo(x+rr,y);ctx.lineTo(x+w-rr,y);ctx.quadraticCurveTo(x+w,y,x+w,y+rr);ctx.lineTo(x+w,y+h-rr);ctx.quadraticCurveTo(x+w,y+h,x+w-rr,y+h);ctx.lineTo(x+rr,y+h);ctx.quadraticCurveTo(x,y+h,x,y+h-rr);ctx.lineTo(x,y+rr);ctx.quadraticCurveTo(x,y,x+rr,y);ctx.closePath();
+      ctx.fillStyle=fill;ctx.fill();ctx.strokeStyle=stroke;ctx.lineWidth=line;ctx.stroke();
+    }
+    ctx.save();
+    ctx.shadowColor='rgba(0,0,0,.62)';ctx.shadowBlur=24;ctx.shadowOffsetY=10;
+    glassPlate(px+7,py+9,pw-14,ph,'rgba(8,11,16,.42)','rgba(220,230,242,.16)',1);
+    ctx.shadowBlur=0;ctx.shadowOffsetY=0;
+    glassPlate(px+3,py+4,pw-6,ph,'rgba(125,139,158,.12)','rgba(225,234,245,.25)',1);
+    glassPlate(px,py,pw,ph,'rgba(190,202,218,.18)','rgba(239,245,252,.62)',1.35);
+    // Reflexo superior e brilho interno discreto.
+    ctx.save();ctx.beginPath();ctx.moveTo(px+rr,py+1);ctx.lineTo(px+pw-rr,py+1);ctx.quadraticCurveTo(px+pw-1,py+1,px+pw-1,py+rr);ctx.lineTo(px+pw-1,py+ph*.42);ctx.lineTo(px+1,py+ph*.42);ctx.lineTo(px+1,py+rr);ctx.quadraticCurveTo(px+1,py+1,px+rr,py+1);ctx.closePath();ctx.fillStyle='rgba(255,255,255,.075)';ctx.fill();ctx.restore();
+    ctx.strokeStyle='rgba(255,255,255,.18)';ctx.lineWidth=1;ctx.beginPath();ctx.moveTo(px+ph*.55,py+5);ctx.lineTo(px+pw-ph*.55,py+5);ctx.stroke();
+    ctx.fillStyle='#f0f2f5';ctx.shadowColor='rgba(225,235,248,.28)';ctx.shadowBlur=8;ctx.font='bold '+Math.max(16,Math.round(m*.034))+'px Georgia';ctx.textAlign='center';ctx.fillText('JOGAR',W/2,py+ph*.64);
+    ctx.restore();
+    startBtn.x=px;startBtn.y=py-2;startBtn.w=pw;startBtn.h=ph+6;
   } else if(screenMode==='select'){
     ctx.fillStyle=C.text;ctx.font='bold 22px Georgia';ctx.fillText('SELECIONE SEU PERSONAGEM',W/2,H*.30);
     const names=savedCharacters.length?savedCharacters:['Novo personagem'];
