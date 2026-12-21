@@ -1,591 +1,1061 @@
-// =====================================================================
-// PARTE 1: CONFIGURAÇÃO, PALETA MEDIEVAL SOMBRIA & VARIÁVEIS DE ESTADO
-// Cinzas de Valdoria — Tema Chumbo / Ferro Envelhecido (sem laranjas/claros)
-// Sem minimapa e sem barra de boss (apenas HUD inferior)
-// =====================================================================
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>Cinzas de Valdoria</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="theme-color" content="#050403">
+<meta name="apple-mobile-web-app-title" content="Valdoria">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<style>
+  html, body { margin:0; padding:0; background:#050403; height:100%; overflow:hidden; touch-action:none; user-select:none; -webkit-user-select:none; font-family: Georgia, serif; }
+  canvas { position:absolute; left:0; top:0; width:100vw; height:100vh; display:block; }
+  #ui { z-index:2; }
+</style>
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="ui"></canvas>
+<script src="https://cdn.jsdelivr.net/npm/three@0.149.0/build/three.min.js"></script>
+<script>
+const glCv = document.getElementById('gl');
+const cv = document.getElementById('ui');
+const ctx = cv.getContext('2d');
+let W, H, DPR;
 
-const THEME = {
-  obsidian: '#07080a',
-  leadDark: '#121417',
-  lead: '#1d2025',
-  agedIron: '#2c3037',
-  ironBorder: '#3b4048',
-  steelMuted: '#585e68',
-  ashText: '#9ea3ad',
-  mutedText: '#5b6068',
-  bloodDeep: '#180608',
-  bloodMid: '#460f13',
-  bloodHighlight: '#7a2026',
-  manaDeep: '#090e16',
-  manaMid: '#182436',
-  manaHighlight: '#2d3f59',
-  bossCrimson: '#6e1e23',
-};
+// ---------- Cena 3D ----------
+const renderer = new THREE.WebGLRenderer({ canvas: glCv, antialias: true });
+renderer.setClearColor(0x050403);
+renderer.shadowMap.enabled = true;
+const scene = new THREE.Scene();
+scene.fog = new THREE.Fog(0x050403, 14, 38);
+const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 120);
+const CAM_OFF = new THREE.Vector3(0, 15, 12);
 
-const canvas = document.getElementById('gameCanvas');
-const ctx = canvas.getContext('2d');
+scene.add(new THREE.AmbientLight(0x2a2438, 0.55));
+const lantern = new THREE.PointLight(0xffa850, 2.2, 26, 1.6);
+lantern.castShadow = true;
+scene.add(lantern);
 
-const WORLD_W = 1800;
-const WORLD_H = 1400;
-
-function resize() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
+// chao de pedra com textura desenhada em codigo
+function makeStoneTexture(){
+  const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#1c1712'; g.fillRect(0,0,256,256);
+  for(let y=0;y<4;y++) for(let x=0;x<4;x++){
+    const v = 22 + Math.floor(Math.random()*16);
+    g.fillStyle = `rgb(${v+6},${v+3},${v})`;
+    g.fillRect(x*64+2, y*64+2, 60, 60);
+  }
+  for(let i=0;i<260;i++){
+    g.fillStyle = `rgba(0,0,0,${Math.random()*0.25})`;
+    g.fillRect(Math.random()*256, Math.random()*256, 2+Math.random()*5, 1+Math.random()*3);
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping; t.repeat.set(40,40);
+  return t;
 }
-window.addEventListener('resize', resize);
-resize();
+const WORLD = 80; // o mundo vai de -40 a +40
+const ground = new THREE.Mesh(new THREE.PlaneGeometry(WORLD, WORLD), new THREE.MeshStandardMaterial({ map: makeStoneTexture(), roughness: 1 }));
+ground.rotation.x = -Math.PI/2; ground.receiveShadow = true;
+scene.add(ground);
 
-// ===== ESTADO DO JOGO =====
-const player = {
-  x: WORLD_W / 2,
-  y: WORLD_H / 2 + 220,
-  vx: 0,
-  vy: 0,
-  angle: -Math.PI / 2,
-  radius: 18,
-  speed: 230,
-  hp: 100,
-  maxHp: 100,
-  mp: 80,
-  maxMp: 80,
-  xp: 0,
-  xpNext: 100,
-  level: 1,
-  baseAtk: 18,
-  baseDef: 6,
-  flasks: { hp: 3, mp: 3 },
-  cooldowns: [0, 0, 0, 0],
-  maxCooldowns: [0.5, 3.0, 6.0, 5.0],
-  attackAnim: 0,
-  dashTimer: 0,
-  invulnTimer: 0,
-  equipped: {
-    weapon: { name: 'Espada de Ferro', atk: 8, def: 0, icon: 'sword' },
-    armor: { name: 'Cota de Malha', atk: 0, def: 5, icon: 'shield' },
-  },
-};
+// muralha de borda
+const wallMat = new THREE.MeshStandardMaterial({ color: 0x2a241d, roughness: 1 });
+for(const [x,z,w,d] of [[0,-WORLD/2,WORLD,1],[0,WORLD/2,WORLD,1],[-WORLD/2,0,1,WORLD],[WORLD/2,0,1,WORLD]]){
+  const m = new THREE.Mesh(new THREE.BoxGeometry(w,3,d), wallMat); m.position.set(x,1.5,z); scene.add(m);
+}
 
-let inventory = [
-  { id: 1, name: 'Lâmina Sombria', type: 'weapon', atk: 16, def: 0, desc: '+16 ATQ', icon: 'sword' },
-  { id: 2, name: 'Peitoral de Chumbo', type: 'armor', atk: 0, def: 10, desc: '+10 DEF', icon: 'shield' },
-  { id: 3, name: 'Elixir Rubro', type: 'potion_hp', heal: 55, desc: '+55 Vida', icon: 'hp' },
-  { id: 4, name: 'Essência Fria', type: 'potion_mp', mana: 45, desc: '+45 Mana', icon: 'mp' },
+// lapides e pedras espalhadas
+const graveMat = new THREE.MeshStandardMaterial({ color: 0x35302a, roughness: 1 });
+for(let i=0;i<90;i++){
+  const x = (Math.random()-0.5)*(WORLD-6), z = (Math.random()-0.5)*(WORLD-6);
+  let m;
+  if(Math.random()<0.5){
+    m = new THREE.Mesh(new THREE.BoxGeometry(0.7,1.3,0.25), graveMat);
+    m.position.set(x,0.65,z); m.rotation.y = Math.random()*0.6-0.3;
+  } else {
+    m = new THREE.Mesh(new THREE.DodecahedronGeometry(0.5+Math.random()*0.5), graveMat);
+    m.position.set(x,0.3,z); m.scale.y = 0.6;
+  }
+  m.castShadow = true; m.receiveShadow = true; scene.add(m);
+}
+
+// heroi: capa, capuz e cajado com lanterna
+const hero = new THREE.Group();
+const cloak = new THREE.Mesh(new THREE.ConeGeometry(0.55, 1.5, 10), new THREE.MeshStandardMaterial({ color: 0x2a2630, roughness: 0.9 }));
+cloak.position.y = 0.75; cloak.castShadow = true; hero.add(cloak);
+const hood = new THREE.Mesh(new THREE.SphereGeometry(0.3, 12, 10), new THREE.MeshStandardMaterial({ color: 0x1a1720, roughness: 0.9 }));
+hood.position.y = 1.6; hood.castShadow = true; hero.add(hood);
+const staff = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 1.9, 6), new THREE.MeshStandardMaterial({ color: 0x5a3d22 }));
+staff.position.set(0.55, 0.95, 0.1); hero.add(staff);
+const flame = new THREE.Mesh(new THREE.SphereGeometry(0.12, 8, 8), new THREE.MeshBasicMaterial({ color: 0xffcf6a }));
+flame.position.set(0.55, 1.95, 0.1); hero.add(flame);
+scene.add(hero);
+
+// anel de escudo no comeco
+const shieldRing = new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.05, 8, 32), new THREE.MeshBasicMaterial({ color: 0xffdc78 }));
+shieldRing.rotation.x = Math.PI/2; shieldRing.position.y = 0.9; hero.add(shieldRing);
+
+function resize(){
+  DPR = window.devicePixelRatio || 1;
+  W = window.innerWidth; H = window.innerHeight;
+  cv.width = W*DPR; cv.height = H*DPR;
+  ctx.setTransform(DPR,0,0,DPR,0,0);
+  renderer.setPixelRatio(Math.min(DPR, 2));
+  renderer.setSize(W, H, false);
+  camera.aspect = W/H; camera.updateProjectionMatrix();
+  layoutHUD(); layoutInv();
+}
+
+// ---------- Estado do jogo ----------
+const player = { x: 0, z: 0, r: 0.5, speed: 5.2, hp: 100, hpMax: 100, mp: 60, mpMax: 60, tx: null, tz: null, face: 0, dead: false, shield: 4, dmgBonus: 0, armor: 0 };
+const monsters = [];
+const shots = [];
+const fx = [];
+const drops = [];
+let kills = 0;
+let time = 0;
+let deadTime = 0;
+let potions = 3;
+let started = false;
+let toast = { text:'', t:0 };
+function say(t){ toast.text = t; toast.t = 1.4; }
+function rand(a,b){ return a + Math.random()*(b-a); }
+function pick(a){ return a[Math.floor(Math.random()*a.length)]; }
+
+// ---------- Itens originais de Valdoria ----------
+const ITEM_TYPES = [
+  { base:'Espada de Cinza',   slot:'arma',   w:1, h:3, color:'#b9b4a8', dmg:[6,12] },
+  { base:'Machado do Vigia',  slot:'arma',   w:2, h:3, color:'#a89a86', dmg:[10,18] },
+  { base:'Cajado de Brasa',   slot:'arma',   w:1, h:3, color:'#d98b3a', dmg:[8,14] },
+  { base:'Elmo da Muralha',   slot:'elmo',   w:2, h:2, color:'#8f98a3', arm:[3,6] },
+  { base:'Peitoral de Ferro Velho', slot:'peito', w:2, h:3, color:'#7d7468', arm:[6,12] },
+  { base:'Calças do Errante', slot:'calca',  w:2, h:2, color:'#6b6155', arm:[3,7] },
+  { base:'Botas de Fuligem',  slot:'botas',  w:2, h:2, color:'#6e5a45', arm:[2,5] },
+  { base:'Anel do Cinzeiro',  slot:'anel',   w:1, h:1, color:'#c9a24a', hp:[8,18] },
+  { base:'Runa de Cinza',     slot:'runa',   w:1, h:1, color:'#7fc7ff', rune:true },
+  { base:'Essência de Brasa', slot:'pocao',  w:1, h:2, color:'#e0553a', potion:true }
 ];
-let selectedItemIdx = null;
-
-function createBoss() {
-  return {
-    name: 'Lorde das Cinzas',
-    x: WORLD_W / 2,
-    y: WORLD_H / 2 - 200,
-    radius: 42,
-    hp: 450,
-    maxHp: 450,
-    speed: 95,
-    alive: true,
-    attackTimer: 1.8,
-    phase: 1,
-  };
+const PREFIX = ['Rachado','Antigo','Forjado','Sombrio','Bendito','Maldito'];
+const RARITY = [
+  { n:'Comum',  c:'#cfc8b8', m:1.0, ch:0.62 },
+  { n:'Raro',   c:'#5b9cff', m:1.4, ch:0.28 },
+  { n:'Épico',  c:'#c27bff', m:1.9, ch:0.10 }
+];
+let nextId = 1;
+function makeItem(){
+  const t = pick(ITEM_TYPES);
+  let r = Math.random(), acc = 0, rar = RARITY[0];
+  for(const x of RARITY){ acc += x.ch; if(r <= acc){ rar = x; break; } }
+  const it = { id: nextId++, base:t.base, slot:t.slot, w:t.w, h:t.h, color:t.color, rar, name:t.base, dmg:0, arm:0, hp:0, rune:!!t.rune, potion:!!t.potion };
+  if(t.dmg) it.dmg = Math.round(rand(t.dmg[0], t.dmg[1])*rar.m);
+  if(t.arm) it.arm = Math.round(rand(t.arm[0], t.arm[1])*rar.m);
+  if(t.hp)  it.hp  = Math.round(rand(t.hp[0], t.hp[1])*rar.m);
+  if(rar.n !== 'Comum' && !t.rune && !t.potion) it.name = t.base + ' ' + pick(PREFIX);
+  return it;
 }
 
-function spawnMinions() {
-  const list = [];
-  for (let i = 0; i < 6; i++) {
-    const ang = (Math.PI * 2 * i) / 6;
-    list.push({
-      x: WORLD_W / 2 + Math.cos(ang) * 280,
-      y: WORLD_H / 2 - 180 + Math.sin(ang) * 210,
-      radius: 16,
-      hp: 80,
-      maxHp: 80,
-      speed: 115,
-      alive: true,
-      hitFlash: 0,
-    });
+// ---------- Mochila em grade ----------
+const GRID_W = 10, GRID_H = 6;
+const grid = [];
+for(let y=0;y<GRID_H;y++){ grid.push(new Array(GRID_W).fill(0)); }
+const bag = [];
+const SLOTS = ['elmo','arma','peito','calca','botas','anel'];
+const SLOT_NAME = { elmo:'Elmo', arma:'Arma', peito:'Peito', calca:'Calça', botas:'Botas', anel:'Anel' };
+const equip = { elmo:null, arma:null, peito:null, calca:null, botas:null, anel:null };
+
+function canPlace(it, gx, gy){
+  if(gx<0||gy<0||gx+it.w>GRID_W||gy+it.h>GRID_H) return false;
+  for(let y=gy;y<gy+it.h;y++) for(let x=gx;x<gx+it.w;x++) if(grid[y][x]) return false;
+  return true;
+}
+function place(it, gx, gy){
+  for(let y=gy;y<gy+it.h;y++) for(let x=gx;x<gx+it.w;x++) grid[y][x] = it.id;
+  it.gx = gx; it.gy = gy;
+}
+function unplace(it){
+  for(let y=0;y<GRID_H;y++) for(let x=0;x<GRID_W;x++) if(grid[y][x]===it.id) grid[y][x]=0;
+}
+function addToBag(it){
+  for(let y=0;y<GRID_H;y++) for(let x=0;x<GRID_W;x++){
+    if(canPlace(it,x,y)){ place(it,x,y); bag.push(it); return true; }
   }
-  return list;
+  return false;
+}
+function recalcStats(){
+  let d=0, a=0, h=0;
+  for(const s of SLOTS){ const it = equip[s]; if(it){ d+=it.dmg; a+=it.arm; h+=it.hp; } }
+  player.dmgBonus = d; player.armor = a;
+  const old = player.hpMax;
+  player.hpMax = 100 + h;
+  if(player.hpMax > old) player.hp += (player.hpMax - old);
+  player.hp = Math.min(player.hp, player.hpMax);
+}// ---------- Paleta chumbo ----------
+const C = { black:'#0b0b0d', panel:'#17181c', panel2:'#202228', iron:'#6d727b', ironDark:'#2b2e34', ironLight:'#a3a9b3', text:'#e6e9ee', dim:'#80858f', blood:'#7a1a1f', mana:'#4b8bff', glow:'#cfe3ff' };
+
+// ---------- Geometrias e materiais compartilhados ----------
+const geoSphere = new THREE.SphereGeometry(1, 12, 10);
+const geoBox = new THREE.BoxGeometry(1, 1, 1);
+const geoRing = new THREE.TorusGeometry(1, 0.08, 8, 28);
+const monMat = new THREE.MeshStandardMaterial({ color: 0x3d4a3a, roughness: 0.9 });
+const monBigMat = new THREE.MeshStandardMaterial({ color: 0x5a1d1d, roughness: 0.9 });
+const monHitMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffcc33 });
+const matCache = {};
+function basicMat(color){ return matCache[color] || (matCache[color] = new THREE.MeshBasicMaterial({ color: new THREE.Color(color) })); }
+player.mvx = 0; player.mvz = 0;
+
+// ---------- Estado de toque e paineis ----------
+let moveTouch = null;
+let aimTouch = null;
+let selSkill = -1;
+let panel = 0;      // 0 fechado, 1 mochila, 2 mochila e baú
+let stashTab = 0;
+let sel = null;
+let drag = null;
+
+// ---------- Conversao de mundo para tela ----------
+const _v = new THREE.Vector3();
+function worldToScreen(x, y, z){
+  _v.set(x, y, z).project(camera);
+  return { x: (_v.x*0.5 + 0.5)*W, y: (-_v.y*0.5 + 0.5)*H };
+}
+function heroScreen(){ return worldToScreen(player.x, 1.0, player.z); }
+function inRect(px, py, x, y, w, h){ return px>=x && px<=x+w && py>=y && py<=y+h; }
+
+// ---------- Monstros ----------
+function spawnMonster(){
+  const ang = Math.random()*Math.PI*2;
+  const d = rand(20, 30);
+  const big = Math.random() < 0.08 && kills >= 5;
+  const lim = WORLD/2 - 2;
+  const x = Math.max(-lim, Math.min(lim, player.x + Math.cos(ang)*d));
+  const z = Math.max(-lim, Math.min(lim, player.z + Math.sin(ang)*d));
+  const r = big ? 1.0 : 0.55;
+  const g = new THREE.Group();
+  const baseMat = big ? monBigMat : monMat;
+  const body = new THREE.Mesh(geoSphere, baseMat);
+  body.scale.set(r, r*0.95, r); body.position.y = r*0.95; body.castShadow = true; g.add(body);
+  for(const s of [-1, 1]){
+    const e = new THREE.Mesh(geoSphere, eyeMat);
+    e.scale.setScalar(r*0.14); e.position.set(s*r*0.35, r*1.1, r*0.78); g.add(e);
+  }
+  g.position.set(x, 0, z); scene.add(g);
+  monsters.push({ x, z, r, hp: big?100:24, hpMax: big?100:24, speed: big?1.4:1.9, dmg: big?10:4, cd:0, big, flash:0, mesh:g, body, baseMat });
+}
+function startMonsters(){ for(let i=0;i<2;i++) spawnMonster(); }
+function removeMonster(m){ scene.remove(m.mesh); }
+
+// ---------- Tiros, itens no chao e efeitos ----------
+function spawnShot(dx, dz, speed, dmg, life, r, color){
+  const mesh = new THREE.Mesh(geoSphere, basicMat(color));
+  mesh.scale.setScalar(r*1.3);
+  const x = player.x + dx*0.7, z = player.z + dz*0.7;
+  mesh.position.set(x, 1.2, z); scene.add(mesh);
+  shots.push({ x, z, vx:dx*speed, vz:dz*speed, dmg, life, r, mesh });
+}
+function removeShot(s){ scene.remove(s.mesh); }
+function spawnDrop(x, z, it){
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(geoBox, new THREE.MeshBasicMaterial({ color: new THREE.Color(it.color) }));
+  box.scale.set(0.45, 0.45, 0.45); box.position.y = 0.5; g.add(box);
+  const ring = new THREE.Mesh(geoRing, new THREE.MeshBasicMaterial({ color: new THREE.Color(it.rar.c) }));
+  ring.rotation.x = Math.PI/2; ring.scale.setScalar(0.55); ring.position.y = 0.05; g.add(ring);
+  g.position.set(x, 0, z); scene.add(g);
+  drops.push({ x, z, it, mesh:g, box });
+}
+function removeDrop(l){
+  scene.remove(l.mesh);
+  l.mesh.traverse(o => { if(o.material) o.material.dispose(); });
+}
+function addFx(type, x, y, z, life, scale, color){
+  const mat = new THREE.MeshBasicMaterial({ color, transparent:true, opacity:0.9 });
+  const mesh = new THREE.Mesh(type==='ring' ? geoRing : geoSphere, mat);
+  if(type==='ring') mesh.rotation.x = Math.PI/2;
+  mesh.position.set(x, y, z); mesh.scale.setScalar(scale); scene.add(mesh);
+  fx.push({ mesh, mat, life, max:life, scale, type });
 }
 
-let boss = createBoss();
-let minions = spawnMinions();
-let projectiles = [];
-let floatingTexts = [];
-let particles = [];
-let moveTarget = null;
-let keys = {};
-let lastTime = performance.now();
-let toastTimer = null;// =====================================================================
-// PARTE 2: LÓGICA DE COMBATE, HUD & MOCHILA / INVENTÁRIO
-// Cinzas de Valdoria — Tema Chumbo / Ferro Envelhecido
-// Sem barra de boss (apenas HUD inferior: vida, mana, poções, poderes e equipamentos)
-// =====================================================================
+// ---------- Poderes: seis espacos ----------
+const SKILLS = [
+  { name:'Chama',  cost:8,  cd:0.35, color:'#ff9a2e', kind:'shot', aim:true },
+  { name:'Rajada', cost:25, cd:1.6,  color:'#ffd35a', kind:'fan',  aim:true },
+  { name:'Brasa',  cost:35, cd:3.0,  color:'#ff5a2e', kind:'nova', aim:false },
+  null, null, null
+];
+const skillCd = new Array(SKILLS.length).fill(0);
 
-function showToast(msg) {
-  const el = document.getElementById('toast');
-  if (!el) return;
-  el.textContent = msg;
-  el.classList.add('show');
-  clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+function nearestDir(){
+  let tgt = null, best = 1e9;
+  for(const m of monsters){ const d = Math.hypot(m.x-player.x, m.z-player.z); if(d<best){ best=d; tgt=m; } }
+  return tgt ? { x: tgt.x-player.x, z: tgt.z-player.z } : { x: Math.sin(player.face), z: Math.cos(player.face) };
+}
+function castSkill(i, dx, dz){
+  const s = SKILLS[i];
+  if(!s || player.dead) return false;
+  if(skillCd[i] > 0) return false;
+  if(player.mp < s.cost){ say('Sem mana'); return false; }
+  const len = Math.hypot(dx, dz) || 1; dx /= len; dz /= len;
+  player.mp -= s.cost; skillCd[i] = s.cd;
+  player.face = Math.atan2(dx, dz);
+  const b = player.dmgBonus;
+  if(s.kind === 'shot'){
+    spawnShot(dx, dz, 16, 22+b, 0.9, 0.3, s.color);
+  } else if(s.kind === 'fan'){
+    const base = Math.atan2(dx, dz);
+    for(let k=-3;k<=3;k++){ const a = base + k*0.16; spawnShot(Math.sin(a), Math.cos(a), 14, 18+Math.round(b*0.8), 0.8, 0.25, s.color); }
+  } else if(s.kind === 'nova'){
+    for(let k=0;k<16;k++){ const a = k*Math.PI*2/16; spawnShot(Math.sin(a), Math.cos(a), 11.6, 20+Math.round(b*0.8), 0.7, 0.25, s.color); }
+  }
+  return true;
+}
+function tapSkill(i){
+  const s = SKILLS[i]; if(!s) return;
+  if(!s.aim){ const d = nearestDir(); castSkill(i, d.x, d.z); selSkill = -1; return; }
+  selSkill = (selSkill === i) ? -1 : i;
+}
+function drinkPotion(){
+  if(player.dead) return;
+  if(potions <= 0){ say('Sem poções'); return; }
+  if(player.hp >= player.hpMax){ say('Vida cheia'); return; }
+  potions--; player.hp = Math.min(player.hpMax, player.hp+45);
+  addFx('ring', player.x, 0.1, player.z, 0.6, 1.0, 0x5adc78);
 }
 
-function addFloatText(x, y, text, color = THEME.ashText) {
-  floatingTexts.push({ x, y, text, color, life: 1.0, vy: -38 });
+function restart(){
+  player.x = 0; player.z = 0; player.mp = player.mpMax; player.dead = false; player.shield = 4; player.mvx = 0; player.mvz = 0;
+  for(const m of monsters) removeMonster(m); monsters.length = 0;
+  for(const s of shots) removeShot(s); shots.length = 0;
+  for(const l of drops) removeDrop(l); drops.length = 0;
+  for(const f of fx){ scene.remove(f.mesh); f.mat.dispose(); } fx.length = 0;
+  kills = 0; potions = 3; moveTouch = null; aimTouch = null; selSkill = -1; panel = 0; sel = null; drag = null;
+  recalcStats(); player.hp = player.hpMax;
+  for(let i=0;i<skillCd.length;i++) skillCd[i] = 0;
+  startMonsters();
 }
 
-function spawnParticles(x, y, color, count = 12) {
-  for (let i = 0; i < count; i++) {
-    const ang = Math.random() * Math.PI * 2;
-    const spd = 40 + Math.random() * 140;
-    particles.push({
-      x, y,
-      vx: Math.cos(ang) * spd,
-      vy: Math.sin(ang) * spd,
-      life: 0.45 + Math.random() * 0.35,
-      color,
-      size: 2 + Math.random() * 3,
-    });
+// ---------- Layout do HUD ----------
+let R = 60;
+const SK = { cell:50, ox:0, oy:0, cols:3, rows:2 };
+const POT = { x:0, y:0, w:38, h:52 };
+const BAGBTN = { x:0, y:0, s:46 };
+const STASHBTN = { x:0, y:0, s:46 };
+const EQHUD = { x:12, y:70, s:30 };
+function layoutHUD(){
+  R = Math.min(W,H)*0.11 + 10;
+  SK.cell = Math.max(38, Math.min(54, Math.floor(H*0.15)));
+  SK.ox = Math.floor(W - R*2 - 36 - SK.cell*SK.cols);
+  SK.oy = H - 14 - SK.cell*SK.rows;
+  POT.w = Math.max(30, Math.min(40, Math.floor(SK.cell*0.8)));
+  POT.h = Math.min(58, Math.floor(SK.cell*1.15));
+  POT.x = R*2 + 36; POT.y = H - 14 - POT.h;
+  BAGBTN.s = STASHBTN.s = Math.max(40, Math.min(50, Math.floor(H*0.12)));
+  BAGBTN.x = W - BAGBTN.s - 12; BAGBTN.y = 12;
+  STASHBTN.x = 12; STASHBTN.y = 12;
+  EQHUD.s = Math.max(26, Math.min(34, Math.floor(W/24)));
+  EQHUD.x = 12; EQHUD.y = STASHBTN.y + STASHBTN.s + 8;
+}
+
+// ---------- Layout da mochila e do baú ----------
+const stashC = [0,1,2].map(() => { const g = []; for(let y=0;y<GRID_H;y++) g.push(new Array(GRID_W).fill(0)); return { grid: g, items: [] }; });
+const bagC = { grid: grid, items: bag };
+const INV = { cell:30, bx:0, by:0, bw:0, bh:0, sx:0, sy:0, eqY:0, gx:0, gy:0, sgx:0, sgy:0 };
+function layoutInv(){
+  const pad = 12;
+  INV.cell = Math.max(20, Math.min(38, Math.floor(Math.min((H - 16 - 144)/7.5, (W/2 - 2*pad - 10)/GRID_W))));
+  const c = INV.cell;
+  INV.bw = GRID_W*c + 2*pad;
+  INV.bh = Math.round(144 + 7.5*c);
+  INV.by = Math.max(6, Math.floor((H - INV.bh)/2));
+  INV.bx = W - INV.bw - 8;
+  INV.sx = 8; INV.sy = INV.by;
+  INV.eqY = INV.by + pad + 32;
+  INV.gx = INV.bx + pad;
+  INV.gy = INV.eqY + Math.round(c*1.5) + 10;
+  INV.sgx = INV.sx + pad;
+  INV.sgy = INV.gy;
+}
+function closeBtn(){ return { x: INV.bx + INV.bw - 12 - 26, y: INV.by + 8, w:26, h:26 }; }
+function tabRect(i){ const w = (GRID_W*INV.cell - 12)/3; return { x: INV.sgx + i*(w+6), y: INV.eqY + 4, w, h:30 }; }
+function eqRect(i){ const sw = (GRID_W*INV.cell - 25)/6; return { x: INV.gx + i*(sw+5), y: INV.eqY, w: sw, h: Math.round(INV.cell*1.5) }; }
+function eqSlotAt(px, py){ for(let i=0;i<SLOTS.length;i++){ const r = eqRect(i); if(inRect(px,py,r.x,r.y,r.w,r.h)) return SLOTS[i]; } return null; }
+function invButtons(){
+  const y = INV.by + INV.bh - 12 - 34;
+  const x2 = INV.bx + INV.bw - 12 - 84, x1 = x2 - 6 - 84;
+  return [ { act:'use', x:x1, y, w:84, h:34 }, { act:'drop', x:x2, y, w:84, h:34 } ];
+}
+function inPanels(px, py){
+  if(inRect(px,py,INV.bx,INV.by,INV.bw,INV.bh)) return true;
+  return panel === 2 && inRect(px,py,INV.sx,INV.sy,INV.bw,INV.bh);
+}
+function gridAt(px, py){
+  const c = INV.cell, w = GRID_W*c, h = GRID_H*c;
+  if(panel >= 1 && inRect(px,py,INV.gx,INV.gy,w,h)) return { cont:bagC, cx:Math.floor((px-INV.gx)/c), cy:Math.floor((py-INV.gy)/c), ox:INV.gx, oy:INV.gy };
+  if(panel === 2 && inRect(px,py,INV.sgx,INV.sgy,w,h)) return { cont:stashC[stashTab], cx:Math.floor((px-INV.sgx)/c), cy:Math.floor((py-INV.sgy)/c), ox:INV.sgx, oy:INV.sgy };
+  return null;
+}
+
+// ---------- Operacoes de itens (mochila e baú) ----------
+function findCont(it){ if(bag.includes(it)) return bagC; for(const s of stashC){ if(s.items.includes(it)) return s; } return null; }
+function cpCan(c, it, gx, gy){
+  if(gx<0 || gy<0 || gx+it.w>GRID_W || gy+it.h>GRID_H) return false;
+  for(let y=gy;y<gy+it.h;y++) for(let x=gx;x<gx+it.w;x++) if(c.grid[y][x]) return false;
+  return true;
+}
+function cpPlace(c, it, gx, gy){
+  for(let y=gy;y<gy+it.h;y++) for(let x=gx;x<gx+it.w;x++) c.grid[y][x] = it.id;
+  it.gx = gx; it.gy = gy; c.items.push(it);
+}
+function cpRemove(c, it){
+  for(let y=0;y<GRID_H;y++) for(let x=0;x<GRID_W;x++) if(c.grid[y][x] === it.id) c.grid[y][x] = 0;
+  const i = c.items.indexOf(it); if(i >= 0) c.items.splice(i, 1);
+}
+function cpAdd(c, it){
+  for(let y=0;y<GRID_H;y++) for(let x=0;x<GRID_W;x++) if(cpCan(c,it,x,y)){ cpPlace(c,it,x,y); return true; }
+  return false;
+}
+function itemAt(c, gx, gy){
+  if(gx<0 || gy<0 || gx>=GRID_W || gy>=GRID_H) return null;
+  const id = c.grid[gy][gx]; if(!id) return null;
+  return c.items.find(i => i.id === id) || null;
+}
+function isEquipped(it){ return SLOTS.some(s => equip[s] === it); }
+function moveItem(it, dest, gx, gy){
+  const src = findCont(it); if(!src) return false;
+  const ox = it.gx, oy = it.gy;
+  cpRemove(src, it);
+  if(cpCan(dest, it, gx, gy)){ cpPlace(dest, it, gx, gy); return true; }
+  cpPlace(src, it, ox, oy); return false;
+}
+function equipItem(it){
+  if(it.rune || it.potion || !(it.slot in equip)) return false;
+  const src = findCont(it);
+  const ox = it.gx, oy = it.gy;
+  const old = equip[it.slot];
+  if(src) cpRemove(src, it);
+  if(old){
+    let ok = false;
+    if(src && cpCan(src, old, ox, oy)){ cpPlace(src, old, ox, oy); ok = true; }
+    else ok = cpAdd(bagC, old);
+    if(!ok){ if(src) cpPlace(src, it, ox, oy); say('Mochila cheia'); return false; }
+  }
+  equip[it.slot] = it; sel = null; recalcStats();
+  return true;
+}
+function unequipTo(slot, dest, gx, gy){
+  const it = equip[slot]; if(!it) return false;
+  let ok = false;
+  if(dest && gx !== undefined && cpCan(dest, it, gx, gy)){ cpPlace(dest, it, gx, gy); ok = true; }
+  else ok = cpAdd(bagC, it);
+  if(!ok){ say('Mochila cheia'); return false; }
+  equip[slot] = null; recalcStats();
+  return true;
+}
+function dropItem(it){
+  const sl = SLOTS.find(s => equip[s] === it);
+  if(sl){ equip[sl] = null; recalcStats(); }
+  else { const c = findCont(it); if(c) cpRemove(c, it); }
+  sel = null;
+}
+function useItem(it){
+  if(it.potion){ potions = Math.min(9, potions+1); dropItem(it); return; }
+  if(it.rune){
+    const cand = SLOTS.map(s => equip[s]).filter(Boolean);
+    if(!cand.length){ say('Equipe um item primeiro'); return; }
+    const t = pick(cand);
+    if(t.dmg) t.dmg += 2;
+    if(t.arm) t.arm += 1;
+    if(t.hp) t.hp += 3;
+    dropItem(it); recalcStats(); say('A runa melhorou ' + t.name);
   }
 }
-
-function getTotalAtk() {
-  return player.baseAtk + (player.equipped.weapon?.atk || 0) + (player.equipped.armor?.atk || 0);
-}
-
-function getTotalDef() {
-  return player.baseDef + (player.equipped.weapon?.def || 0) + (player.equipped.armor?.def || 0);
-}
-
-function useFlask(type) {
-  if (player.flasks[type] <= 0) {
-    showToast(type === 'hp' ? 'Sem frascos de vida.' : 'Sem frascos de mana.');
+function dropDrag(d){
+  const it = d.it;
+  const slot = eqSlotAt(d.x, d.y);
+  if(slot){
+    if(d.from === 'cont'){ if(slot === it.slot) equipItem(it); else say('Esse item não vai aí'); }
     return;
   }
-  if (type === 'hp') {
-    if (player.hp >= player.maxHp) return;
-    player.flasks.hp--;
-    const heal = Math.round(player.maxHp * 0.45);
-    player.hp = Math.min(player.maxHp, player.hp + heal);
-    addFloatText(player.x, player.y - 26, '+' + heal + ' HP', THEME.bloodHighlight);
-    spawnParticles(player.x, player.y, THEME.bloodHighlight, 10);
-  } else {
-    if (player.mp >= player.maxMp) return;
-    player.flasks.mp--;
-    const mana = Math.round(player.maxMp * 0.5);
-    player.mp = Math.min(player.maxMp, player.mp + mana);
-    addFloatText(player.x, player.y - 26, '+' + mana + ' MP', THEME.manaHighlight);
-    spawnParticles(player.x, player.y, THEME.manaHighlight, 10);
-  }
-  updateHUD();
-}
-
-function dealDamage(enemy, dmg, isBoss) {
-  if (!enemy.alive) return;
-  enemy.hp -= dmg;
-  enemy.hitFlash = 0.14;
-  addFloatText(enemy.x, enemy.y - enemy.radius - 8, '-' + dmg, isBoss ? THEME.bloodHighlight : THEME.ashText);
-  spawnParticles(enemy.x, enemy.y, isBoss ? THEME.bossCrimson : THEME.steelMuted, isBoss ? 10 : 6);
-
-  if (enemy.hp <= 0) {
-    enemy.hp = 0;
-    enemy.alive = false;
-    spawnParticles(enemy.x, enemy.y, THEME.agedIron, isBoss ? 28 : 14);
-    gainXp(isBoss ? 120 : 30);
-    if (isBoss) {
-      showToast('O Lorde das Cinzas caiu!');
-      setTimeout(() => {
-        showToast('Nova horda se aproxima...');
-        resetArena();
-      }, 2600);
-    }
+  const hit = gridAt(d.x, d.y);
+  if(hit){
+    const gx = Math.floor((d.x - hit.ox)/INV.cell - it.w/2 + 0.5);
+    const gy = Math.floor((d.y - hit.oy)/INV.cell - it.h/2 + 0.5);
+    if(d.from === 'cont'){ if(!moveItem(it, hit.cont, gx, gy)) say('Sem espaço'); }
+    else { unequipTo(d.slot, hit.cont, gx, gy); }
   }
 }
-
-function gainXp(amount) {
-  player.xp += amount;
-  if (player.xp >= player.xpNext) {
-    player.xp -= player.xpNext;
-    player.level++;
-    player.xpNext = Math.round(player.xpNext * 1.4);
-    player.maxHp += 20;
-    player.maxMp += 12;
-    player.hp = player.maxHp;
-    player.mp = player.maxMp;
-    player.baseAtk += 4;
-    player.baseDef += 2;
-    showToast('Nível ' + player.level + ' alcançado!');
-    spawnParticles(player.x, player.y, THEME.steelMuted, 20);
-  }
+function openPanel(n){
+  panel = (panel === n) ? 0 : n;
+  sel = null; drag = null; moveTouch = null; aimTouch = null; selSkill = -1;
+  player.mvx = 0; player.mvz = 0;
 }
 
-function castSkill(idx) {
-  if (player.cooldowns[idx] > 0) return;
-
-  if (idx === 0) {
-    // Golpe Básico de Ferro
-    player.cooldowns[0] = player.maxCooldowns[0];
-    player.attackAnim = 0.22;
-    const range = 92;
-    const dmg = getTotalAtk();
-    let hitAny = false;
-    if (boss.alive && Math.hypot(boss.x - player.x, boss.y - player.y) < range + boss.radius) {
-      dealDamage(boss, dmg, true);
-      hitAny = true;
-    }
-    minions.forEach(m => {
-      if (m.alive && Math.hypot(m.x - player.x, m.y - player.y) < range + m.radius) {
-        dealDamage(m, dmg, false);
-        hitAny = true;
+// ---------- Toque ----------
+function skillAt(px, py){
+  const gx = Math.floor((px-SK.ox)/SK.cell), gy = Math.floor((py-SK.oy)/SK.cell);
+  if(gx<0 || gy<0 || gx>=SK.cols || gy>=SK.rows) return -1;
+  return gy*SK.cols + gx;
+}
+function applyMove(t){
+  let dx = t.x - t.ox, dy = t.y - t.oy;
+  const len = Math.hypot(dx, dy);
+  if(len > 80){ t.ox += dx/len*(len-80); t.oy += dy/len*(len-80); dx = t.x - t.ox; dy = t.y - t.oy; }
+  const l2 = Math.hypot(dx, dy);
+  if(l2 < 8){ player.mvx = 0; player.mvz = 0; return; }
+  const f = Math.min(1, l2/55);
+  player.mvx = dx/l2*f; player.mvz = dy/l2*f;
+}
+function panelDown(id, px, py){
+  const cb = closeBtn();
+  if(inRect(px,py,cb.x,cb.y,cb.w,cb.h)){ panel = 0; sel = null; return; }
+  if(panel === 2){
+    for(let i=0;i<3;i++){ const t = tabRect(i); if(inRect(px,py,t.x,t.y,t.w,t.h)){ stashTab = i; sel = null; return; } }
+  }
+  if(sel){
+    for(const ab of invButtons()){
+      if(inRect(px,py,ab.x,ab.y,ab.w,ab.h)){
+        if(ab.act === 'use'){
+          if(isEquipped(sel)){ const sl = SLOTS.find(s => equip[s] === sel); unequipTo(sl); sel = null; }
+          else if(sel.rune || sel.potion) useItem(sel);
+          else equipItem(sel);
+        }
+        if(ab.act === 'drop') dropItem(sel);
+        return;
       }
-    });
-    if (!hitAny) spawnParticles(player.x + Math.cos(player.angle) * 45, player.y + Math.sin(player.angle) * 45, THEME.steelMuted, 5);
-  } else if (idx === 1) {
-    // Investida Sombria
-    if (player.mp < 15) { showToast('Mana insuficiente.'); return; }
-    player.mp -= 15;
-    player.cooldowns[1] = player.maxCooldowns[1];
-    player.dashTimer = 0.22;
-    player.invulnTimer = 0.35;
-    spawnParticles(player.x, player.y, THEME.steelMuted, 12);
-  } else if (idx === 2) {
-    // Vórtice de Cinzas
-    if (player.mp < 28) { showToast('Mana insuficiente.'); return; }
-    player.mp -= 28;
-    player.cooldowns[2] = player.maxCooldowns[2];
-    const dmg = Math.round(getTotalAtk() * 1.9);
-    const radius = 165;
-    spawnParticles(player.x, player.y, THEME.manaHighlight, 24);
-    if (boss.alive && Math.hypot(boss.x - player.x, boss.y - player.y) < radius + boss.radius) dealDamage(boss, dmg, true);
-    minions.forEach(m => {
-      if (m.alive && Math.hypot(m.x - player.x, m.y - player.y) < radius + m.radius) dealDamage(m, dmg, false);
-    });
-  } else if (idx === 3) {
-    // Lâmina Espectral (Projétil)
-    if (player.mp < 20) { showToast('Mana insuficiente.'); return; }
-    player.mp -= 20;
-    player.cooldowns[3] = player.maxCooldowns[3];
-    const spd = 460;
-    projectiles.push({
-      fromPlayer: true,
-      x: player.x,
-      y: player.y,
-      vx: Math.cos(player.angle) * spd,
-      vy: Math.sin(player.angle) * spd,
-      radius: 9,
-      dmg: Math.round(getTotalAtk() * 1.4),
-      life: 1.4,
-      color: THEME.manaHighlight,
-    });
-  }
-  updateHUD();
-}
-
-function hurtPlayer(rawDmg) {
-  if (player.invulnTimer > 0) return;
-  const dmg = Math.max(2, Math.round(rawDmg - getTotalDef() * 0.45));
-  player.hp = Math.max(0, player.hp - dmg);
-  player.invulnTimer = 0.45;
-  addFloatText(player.x, player.y - 24, '-' + dmg, THEME.bloodHighlight);
-  spawnParticles(player.x, player.y, THEME.bloodMid, 10);
-  if (player.hp <= 0) {
-    showToast('Você sucumbiu às cinzas...');
-    resetArena();
-  }
-  updateHUD();
-}
-
-function resetArena() {
-  player.x = WORLD_W / 2;
-  player.y = WORLD_H / 2 + 220;
-  player.hp = player.maxHp;
-  player.mp = player.maxMp;
-  player.flasks.hp = 3;
-  player.flasks.mp = 3;
-  boss = createBoss();
-  minions = spawnMinions();
-  projectiles = [];
-  moveTarget = null;
-  updateHUD();
-}
-
-// ===== MOCHILA / INVENTÁRIO =====
-function toggleInventory() {
-  const modal = document.getElementById('invModal');
-  if (!modal) return;
-  modal.classList.toggle('open');
-  if (modal.classList.contains('open')) renderInventory();
-}
-
-function closeInventory() {
-  const modal = document.getElementById('invModal');
-  if (modal) modal.classList.remove('open');
-}
-
-function renderInventory() {
-  const grid = document.getElementById('invGrid');
-  if (!grid) return;
-  grid.innerHTML = '';
-  for (let i = 0; i < 12; i++) {
-    const slot = document.createElement('div');
-    slot.className = 'inv-slot' + (i === selectedItemIdx ? ' selected' : '');
-    const item = inventory[i];
-    if (item) {
-      slot.textContent = item.name;
-      slot.style.color = THEME.ashText;
-      slot.onclick = () => selectItem(i);
     }
-    grid.appendChild(slot);
+  }
+  const slot = eqSlotAt(px, py);
+  if(slot){
+    if(equip[slot]){ sel = equip[slot]; drag = { id, from:'equip', slot, it:equip[slot], x:px, y:py, sx:px, sy:py, moved:false }; }
+    else sel = null;
+    return;
+  }
+  const hit = gridAt(px, py);
+  if(hit){
+    const it = itemAt(hit.cont, hit.cx, hit.cy);
+    if(it){ sel = it; drag = { id, from:'cont', it, x:px, y:py, sx:px, sy:py, moved:false }; }
+    else sel = null;
+    return;
+  }
+  if(!inPanels(px, py)){ panel = 0; sel = null; }
+}
+function onDown(id, px, py){
+  if(!started){ if(inRect(px,py,startBtn.x,startBtn.y,startBtn.w,startBtn.h)){ started = true; time = 0; } return; }
+  if(player.dead){ if(time - deadTime > 0.6) restart(); return; }
+  if(panel){ panelDown(id, px, py); return; }
+  if(inRect(px,py,BAGBTN.x,BAGBTN.y,BAGBTN.s,BAGBTN.s)){ openPanel(1); return; }
+  if(inRect(px,py,STASHBTN.x,STASHBTN.y,STASHBTN.s,STASHBTN.s)){ openPanel(2); return; }
+  if(inRect(px,py,POT.x,POT.y,(POT.w+6)*3,POT.h)){ drinkPotion(); return; }
+  const si = skillAt(px, py);
+  if(si >= 0){ tapSkill(si); return; }
+  if(selSkill >= 0 && !aimTouch){ aimTouch = { id, sx:px, sy:py, x:px, y:py }; return; }
+  if(!moveTouch){ moveTouch = { id, ox:px, oy:py, x:px, y:py }; player.mvx = 0; player.mvz = 0; }
+}
+function onMove(id, px, py){
+  if(moveTouch && moveTouch.id === id && !panel){ moveTouch.x = px; moveTouch.y = py; applyMove(moveTouch); }
+  if(aimTouch && aimTouch.id === id){ aimTouch.x = px; aimTouch.y = py; }
+  if(drag && drag.id === id){ drag.x = px; drag.y = py; if(Math.hypot(px-drag.sx, py-drag.sy) > 8) drag.moved = true; }
+}
+function onUp(id, px, py){
+  if(moveTouch && moveTouch.id === id){ moveTouch = null; player.mvx = 0; player.mvz = 0; }
+  if(aimTouch && aimTouch.id === id){
+    const t = aimTouch; aimTouch = null;
+    if(px !== undefined){ t.x = px; t.y = py; }
+    const hs = heroScreen();
+    const dx = t.x - hs.x, dy = t.y - hs.y;
+    let d;
+    if(Math.hypot(t.x-t.sx, t.y-t.sy) < 12 || Math.hypot(dx,dy) < 20) d = nearestDir();
+    else d = { x:dx, z:dy };
+    const i = selSkill; selSkill = -1;
+    if(i >= 0) castSkill(i, d.x, d.z);
+  }
+  if(drag && drag.id === id){
+    if(px !== undefined){ drag.x = px; drag.y = py; }
+    const d = drag; drag = null;
+    if(d.moved) dropDrag(d);
   }
 }
 
-function selectItem(idx) {
-  selectedItemIdx = idx;
-  const item = inventory[idx];
-  const detail = document.getElementById('invDetail');
-  if (!detail || !item) return;
-  detail.innerHTML = '<strong>' + item.name + '</strong> — ' + item.desc;
-  renderInventory();
-}
-
-// ===== ATUALIZAÇÃO DA HUD INFERIOR (SEM BARRA DE BOSS) =====
-function updateHUD() {
-  const hpFill = document.getElementById('hpFill');
-  const mpFill = document.getElementById('mpFill');
-  const hpText = document.getElementById('hpText');
-  const mpText = document.getElementById('mpText');
-
-  if (hpFill) hpFill.style.height = (player.hp / player.maxHp * 100) + '%';
-  if (mpFill) mpFill.style.height = (player.mp / player.maxMp * 100) + '%';
-  if (hpText) hpText.textContent = Math.round(player.hp) + '/' + player.maxHp;
-  if (mpText) mpText.textContent = Math.round(player.mp) + '/' + player.maxMp;
-}// =====================================================================
-// PARTE 3: RENDERIZAÇÃO, INPUT & LOOP PRINCIPAL
-// Cinzas de Valdoria — Tema Chumbo / Ferro Envelhecido
-// Sem minimapa e sem barra de boss
-// =====================================================================
-
-// ===== INPUT (TECLADO & TOQUE / CLIQUE) =====
+cv.addEventListener('touchstart', e => { e.preventDefault(); for(const t of e.changedTouches) onDown(t.identifier, t.clientX, t.clientY); }, {passive:false});
+cv.addEventListener('touchmove', e => { e.preventDefault(); for(const t of e.changedTouches) onMove(t.identifier, t.clientX, t.clientY); }, {passive:false});
+cv.addEventListener('touchend', e => { e.preventDefault(); for(const t of e.changedTouches) onUp(t.identifier, t.clientX, t.clientY); }, {passive:false});
+cv.addEventListener('touchcancel', e => { e.preventDefault(); for(const t of e.changedTouches) onUp(t.identifier, t.clientX, t.clientY); }, {passive:false});
+let mouseDown = false;
+cv.addEventListener('mousedown', e => { mouseDown = true; onDown(0, e.clientX, e.clientY); });
+cv.addEventListener('mousemove', e => { if(mouseDown) onMove(0, e.clientX, e.clientY); });
+window.addEventListener('mouseup', e => { if(mouseDown){ mouseDown = false; onUp(0, e.clientX, e.clientY); } });
 window.addEventListener('keydown', e => {
-  keys[e.key.toLowerCase()] = true;
-  if (e.key === '1') castSkill(0);
-  if (e.key === '2') castSkill(1);
-  if (e.key === '3') castSkill(2);
-  if (e.key === '4') castSkill(3);
-  if (e.key.toLowerCase() === 'q') useFlask('hp');
-  if (e.key.toLowerCase() === 'e') useFlask('mp');
-  if (e.key.toLowerCase() === 'i') toggleInventory();
-});
-window.addEventListener('keyup', e => {
-  keys[e.key.toLowerCase()] = false;
-});
-
-canvas.addEventListener('pointerdown', e => {
-  const rect = canvas.getBoundingClientRect();
-  const camX = player.x - canvas.width / 2;
-  const camY = player.y - canvas.height / 2;
-  moveTarget = {
-    x: Math.max(40, Math.min(WORLD_W - 40, e.clientX - rect.left + camX)),
-    y: Math.max(40, Math.min(WORLD_H - 40, e.clientY - rect.top + camY)),
-  };
-  player.angle = Math.atan2(moveTarget.y - player.y, moveTarget.x - player.x);
-});
-
-// ===== LOOP PRINCIPAL =====
-function loop(now) {
-  const dt = Math.min(0.05, (now - lastTime) / 1000);
-  lastTime = now;
-  update(dt);
-  draw();
-  requestAnimationFrame(loop);
+  if(!started){ if(e.key === 'Enter') started = true; return; }
+  const n = parseInt(e.key, 10);
+  if(n >= 1 && n <= 6 && !panel) tapSkill(n-1);
+  if(e.key === 'q') drinkPotion();
+  if(e.key === 'i') openPanel(1);
+  if(e.key === 'b') openPanel(2);
+  if(e.key === 'r' && player.dead) restart();
+});// ---------- Peca de interface em chumbo ----------
+function stoneBox(x, y, w, h, glow){
+  const g = ctx.createLinearGradient(x, y, x, y+h); g.addColorStop(0, C.panel2); g.addColorStop(1, C.panel);
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = glow || C.iron; ctx.lineWidth = 2; ctx.strokeRect(x+1, y+1, w-2, h-2);
+  ctx.strokeStyle = 'rgba(0,0,0,0.65)'; ctx.lineWidth = 1; ctx.strokeRect(x+4.5, y+4.5, w-9, h-9);
+  const k = Math.min(7, Math.min(w, h)*0.16);
+  ctx.fillStyle = C.ironDark;
+  for(const [cx, cy, sx, sy] of [[x+2, y+2, 1, 1], [x+w-2, y+2, -1, 1], [x+2, y+h-2, 1, -1], [x+w-2, y+h-2, -1, -1]]){
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx+sx*k, cy); ctx.lineTo(cx, cy+sy*k); ctx.closePath(); ctx.fill();
+  }
 }
 
-function update(dt) {
-  for (let i = 0; i < player.cooldowns.length; i++) {
-    if (player.cooldowns[i] > 0) player.cooldowns[i] = Math.max(0, player.cooldowns[i] - dt);
+// ---------- Tela de inicio ----------
+const startBtn = { x:0, y:0, w:220, h:56 };
+const embers = [];
+for(let i=0;i<60;i++){ embers.push({ x:Math.random(), y:Math.random(), s:0.05+Math.random()*0.1, r:1+Math.random()*2.2, p:Math.random()*6 }); }
+function drawStart(dt){
+  const g = ctx.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, '#050506'); g.addColorStop(0.6, '#111215'); g.addColorStop(1, '#1d1517');
+  ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  for(const e of embers){
+    e.y -= e.s*dt; if(e.y < -0.05){ e.y = 1.05; e.x = Math.random(); }
+    const x = e.x*W + Math.sin(time*1.5 + e.p)*12, y = e.y*H;
+    ctx.fillStyle = 'rgba(255,' + (110 + Math.floor(Math.sin(time*3 + e.p)*40)) + ',40,0.75)';
+    ctx.beginPath(); ctx.arc(x, y, e.r, 0, Math.PI*2); ctx.fill();
   }
-  if (player.attackAnim > 0) player.attackAnim -= dt;
-  if (player.invulnTimer > 0) player.invulnTimer -= dt;
-  if (player.dashTimer > 0) player.dashTimer -= dt;
+  const m = Math.min(W, H);
+  ctx.textAlign = 'center';
+  ctx.fillStyle = C.iron; ctx.font = 'bold ' + Math.round(m*0.07) + 'px Georgia';
+  ctx.fillText('CINZAS', W/2, H*0.30);
+  ctx.fillStyle = C.text; ctx.font = 'bold ' + Math.round(m*0.13) + 'px Georgia';
+  ctx.fillText('DE VALDORIA', W/2, H*0.30 + m*0.14);
+  ctx.strokeStyle = C.iron; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(W*0.3, H*0.30 + m*0.18); ctx.lineTo(W*0.7, H*0.30 + m*0.18); ctx.stroke();
+  startBtn.w = Math.min(260, W*0.5); startBtn.h = 56; startBtn.x = W/2 - startBtn.w/2; startBtn.y = H*0.72;
+  stoneBox(startBtn.x, startBtn.y, startBtn.w, startBtn.h, C.ironLight);
+  ctx.fillStyle = C.text; ctx.font = 'bold 26px Georgia'; ctx.textAlign = 'center';
+  ctx.fillText('Jogar', W/2, startBtn.y + startBtn.h/2 + 9);
+}
 
-  // Movimento por teclado
-  let dx = 0, dy = 0;
-  if (keys['w'] || keys['arrowup']) dy -= 1;
-  if (keys['s'] || keys['arrowdown']) dy += 1;
-  if (keys['a'] || keys['arrowleft']) dx -= 1;
-  if (keys['d'] || keys['arrowright']) dx += 1;
-
-  if (dx !== 0 || dy !== 0) {
-    moveTarget = null;
-    const len = Math.hypot(dx, dy);
-    dx /= len; dy /= len;
-    player.angle = Math.atan2(dy, dx);
-  } else if (moveTarget) {
-    const dist = Math.hypot(moveTarget.x - player.x, moveTarget.y - player.y);
-    if (dist > 10) {
-      dx = (moveTarget.x - player.x) / dist;
-      dy = (moveTarget.y - player.y) / dist;
-    } else {
-      moveTarget = null;
-    }
+// ---------- Atualizacao do jogo ----------
+let last = performance.now();
+let spawnT = 0;
+function update(dt){
+  time += dt;
+  toast.t = Math.max(0, toast.t - dt);
+  for(let i=fx.length-1;i>=0;i--){
+    const f = fx[i]; f.life -= dt;
+    const k = 1 - Math.max(0, f.life)/f.max;
+    f.mesh.scale.setScalar(f.scale*(1 + k*(f.type === 'ring' ? 2.2 : 1.2)));
+    f.mat.opacity = Math.max(0, 0.9*(1 - k));
+    if(f.life <= 0){ scene.remove(f.mesh); f.mat.dispose(); fx.splice(i, 1); }
   }
+  if(player.dead || panel) return;
 
-  const spd = player.dashTimer > 0 ? player.speed * 2.5 : player.speed;
-  player.x = Math.max(40, Math.min(WORLD_W - 40, player.x + dx * spd * dt));
-  player.y = Math.max(40, Math.min(WORLD_H - 40, player.y + dy * spd * dt));
+  player.shield = Math.max(0, player.shield - dt);
+  player.mp = Math.min(player.mpMax, player.mp + 7*dt);
+  for(let i=0;i<skillCd.length;i++) skillCd[i] = Math.max(0, skillCd[i] - dt);
 
-  // Regeneração lenta de mana
-  if (player.mp < player.maxMp) player.mp = Math.min(player.maxMp, player.mp + 2.5 * dt);
-
-  // IA do Boss
-  if (boss.alive) {
-    const dist = Math.hypot(player.x - boss.x, player.y - boss.y);
-    if (dist > boss.radius + 70) {
-      boss.x += ((player.x - boss.x) / dist) * boss.speed * dt;
-      boss.y += ((player.y - boss.y) / dist) * boss.speed * dt;
-    }
-    boss.attackTimer -= dt;
-    if (boss.attackTimer <= 0) {
-      boss.attackTimer = 2.0;
-      const ang = Math.atan2(player.y - boss.y, player.x - boss.x);
-      projectiles.push({
-        fromPlayer: false,
-        x: boss.x,
-        y: boss.y,
-        vx: Math.cos(ang) * 290,
-        vy: Math.sin(ang) * 290,
-        radius: 10,
-        dmg: 18,
-        life: 2.2,
-        color: THEME.bossCrimson,
-      });
-    }
+  if(player.mvx || player.mvz){
+    player.x += player.mvx*player.speed*dt; player.z += player.mvz*player.speed*dt;
+    player.face = Math.atan2(player.mvx, player.mvz);
   }
+  const lim = WORLD/2 - 1.5;
+  player.x = Math.max(-lim, Math.min(lim, player.x));
+  player.z = Math.max(-lim, Math.min(lim, player.z));
 
-  // IA dos Minions
-  minions.forEach(m => {
-    if (!m.alive) return;
-    if (m.hitFlash > 0) m.hitFlash -= dt;
-    const dist = Math.hypot(player.x - m.x, player.y - m.y);
-    if (dist > m.radius + player.radius + 6) {
-      m.x += ((player.x - m.x) / dist) * m.speed * dt;
-      m.y += ((player.y - m.y) / dist) * m.speed * dt;
-    } else {
-      hurtPlayer(10);
-    }
-  });
-
-  // Projéteis
-  projectiles = projectiles.filter(p => {
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.life -= dt;
-    if (p.fromPlayer) {
-      if (boss.alive && Math.hypot(boss.x - p.x, boss.y - p.y) < boss.radius + p.radius) {
-        dealDamage(boss, p.dmg, true);
-        return false;
-      }
-      for (const m of minions) {
-        if (m.alive && Math.hypot(m.x - p.x, m.y - p.y) < m.radius + p.radius) {
-          dealDamage(m, p.dmg, false);
-          return false;
+  for(let i=shots.length-1;i>=0;i--){
+    const s = shots[i];
+    s.x += s.vx*dt; s.z += s.vz*dt; s.life -= dt;
+    s.mesh.position.x = s.x; s.mesh.position.z = s.z;
+    let gone = s.life <= 0;
+    if(!gone){
+      for(const m of monsters){
+        if(Math.hypot(m.x - s.x, m.z - s.z) < m.r + s.r){
+          m.hp -= s.dmg; m.flash = 0.12; gone = true;
+          addFx('sphere', s.x, 1.2, s.z, 0.25, 0.35, 0xffbe50);
+          break;
         }
       }
-    } else {
-      if (Math.hypot(player.x - p.x, player.y - p.y) < player.radius + p.radius) {
-        hurtPlayer(p.dmg);
-        return false;
-      }
     }
-    return p.life > 0;
-  });
+    if(gone){ removeShot(s); shots.splice(i, 1); }
+  }
 
-  // Partículas e textos flutuantes
-  particles = particles.filter(p => {
-    p.x += p.vx * dt;
-    p.y += p.vy * dt;
-    p.life -= dt;
-    return p.life > 0;
-  });
-  floatingTexts = floatingTexts.filter(t => {
-    t.y += t.vy * dt;
-    t.life -= dt;
-    return t.life > 0;
-  });
+  for(let i=monsters.length-1;i>=0;i--){
+    const m = monsters[i];
+    m.flash = Math.max(0, m.flash - dt); m.cd = Math.max(0, m.cd - dt);
+    m.body.material = m.flash > 0 ? monHitMat : m.baseMat;
+    const dx = player.x - m.x, dz = player.z - m.z, d = Math.hypot(dx, dz) || 1;
+    if(d > m.r + player.r){ m.x += dx/d*m.speed*dt; m.z += dz/d*m.speed*dt; }
+    else if(m.cd <= 0 && player.shield <= 0){
+      const dano = Math.max(1, m.dmg - Math.floor(player.armor/3));
+      player.hp -= dano; m.cd = 1.1;
+      addFx('ring', player.x, 0.5, player.z, 0.3, 0.6, 0xc02828);
+    }
+    m.mesh.position.set(m.x, 0, m.z); m.mesh.rotation.y = Math.atan2(dx, dz);
+    if(m.hp <= 0){
+      kills++;
+      addFx('ring', m.x, 0.3, m.z, 0.4, m.r, 0xffffff);
+      if(Math.random() < (m.big ? 1.0 : 0.35)) spawnDrop(m.x, m.z, makeItem());
+      removeMonster(m); monsters.splice(i, 1);
+    }
+  }
+  spawnT += dt;
+  const maxM = Math.min(16, 3 + Math.floor(kills/3));
+  if(spawnT > 2.8 && monsters.length < maxM){ spawnT = 0; spawnMonster(); }
 
-  updateHUD();
+  for(let i=drops.length-1;i>=0;i--){
+    const l = drops[i];
+    l.box.position.y = 0.5 + Math.sin(time*4 + l.x)*0.08; l.box.rotation.y += dt*1.5;
+    if(Math.hypot(l.x - player.x, l.z - player.z) < 1.6){
+      if(addToBag(l.it)){ addFx('ring', l.x, 0.2, l.z, 0.4, 0.5, 0xffe68c); removeDrop(l); drops.splice(i, 1); }
+      else if(toast.t <= 0) say('Mochila cheia');
+    }
+  }
+
+  if(player.hp <= 0){
+    player.hp = 0; player.dead = true; deadTime = time;
+    moveTouch = null; aimTouch = null; selSkill = -1; player.mvx = 0; player.mvz = 0;
+  }
 }
 
-function draw() {
-  ctx.fillStyle = THEME.obsidian;
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
+// ---------- Sincronia da cena 3D ----------
+function syncScene(){
+  hero.position.set(player.x, 0, player.z);
+  hero.rotation.y = player.face;
+  shieldRing.visible = player.shield > 0;
+  const f = player.face;
+  const fl = 1 + Math.sin(time*9)*0.05 + Math.sin(time*5.3)*0.03;
+  lantern.position.set(player.x + 0.55*Math.cos(f) + 0.1*Math.sin(f), 1.95, player.z - 0.55*Math.sin(f) + 0.1*Math.cos(f));
+  lantern.intensity = 2.2*fl;
+  flame.scale.setScalar(fl);
+  camera.position.set(player.x + CAM_OFF.x, CAM_OFF.y, player.z + CAM_OFF.z);
+  camera.lookAt(player.x, 0.6, player.z);
+}
 
-  const camX = player.x - canvas.width / 2;
-  const camY = player.y - canvas.height / 2;
-
-  ctx.save();
-  ctx.translate(-camX, -camY);
-
-  // Piso de pedra escura / chumbo com grade de ferro envelhecido
-  ctx.fillStyle = THEME.leadDark;
-  ctx.fillRect(0, 0, WORLD_W, WORLD_H);
-  ctx.strokeStyle = THEME.agedIron;
-  ctx.lineWidth = 1;
-  for (let x = 0; x <= WORLD_W; x += 80) {
-    ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, WORLD_H); ctx.stroke();
+// ---------- Icones nossos ----------
+function drawItemIcon(it, x, y, w, h){
+  ctx.fillStyle = '#121316'; ctx.fillRect(x+1, y+1, w-2, h-2);
+  ctx.strokeStyle = it.rar.c; ctx.lineWidth = 2; ctx.strokeRect(x+1.5, y+1.5, w-3, h-3);
+  const cx = x + w/2, cy = y + h/2, m = Math.min(w, h);
+  ctx.fillStyle = it.color; ctx.strokeStyle = it.color;
+  if(it.slot === 'arma'){
+    ctx.fillRect(cx-3, y+8, 6, Math.max(6, h-24)); ctx.fillRect(cx-10, y+h-17, 20, 4); ctx.fillRect(cx-2, y+h-13, 4, 8);
+  } else if(it.slot === 'elmo'){
+    ctx.beginPath(); ctx.arc(cx, cy+2, m*0.32, Math.PI, 0); ctx.lineTo(cx+m*0.32, cy+h*0.2); ctx.lineTo(cx-m*0.32, cy+h*0.2); ctx.closePath(); ctx.fill();
+  } else if(it.slot === 'peito'){
+    ctx.fillRect(cx-w*0.3, y+h*0.2, w*0.6, h*0.6); ctx.fillRect(cx-w*0.42, y+h*0.2, w*0.16, h*0.25); ctx.fillRect(cx+w*0.26, y+h*0.2, w*0.16, h*0.25);
+  } else if(it.slot === 'calca'){
+    ctx.fillRect(cx-w*0.3, y+h*0.2, w*0.6, h*0.2); ctx.fillRect(cx-w*0.3, y+h*0.4, w*0.26, h*0.4); ctx.fillRect(cx+w*0.04, y+h*0.4, w*0.26, h*0.4);
+  } else if(it.slot === 'botas'){
+    ctx.fillRect(cx-w*0.3, y+h*0.25, w*0.22, h*0.4); ctx.fillRect(cx+w*0.08, y+h*0.25, w*0.22, h*0.4);
+    ctx.fillRect(cx-w*0.36, y+h*0.6, w*0.34, h*0.14); ctx.fillRect(cx+w*0.02, y+h*0.6, w*0.34, h*0.14);
+  } else if(it.slot === 'anel'){
+    ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(cx, cy, m*0.22, 0, Math.PI*2); ctx.stroke();
+  } else if(it.rune){
+    ctx.beginPath(); ctx.moveTo(cx, cy-m*0.3); ctx.lineTo(cx+m*0.24, cy); ctx.lineTo(cx, cy+m*0.3); ctx.lineTo(cx-m*0.24, cy); ctx.closePath(); ctx.fill();
+  } else if(it.potion){
+    ctx.fillRect(cx-w*0.14, y+h*0.12, w*0.28, h*0.2); ctx.beginPath(); ctx.arc(cx, cy+h*0.14, w*0.26, 0, Math.PI*2); ctx.fill();
   }
-  for (let y = 0; y <= WORLD_H; y += 80) {
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(WORLD_W, y); ctx.stroke();
+}
+function drawSkillIcon(s, x, y, c){
+  const cx = x + c/2, cy = y + c/2;
+  if(s.kind === 'shot'){
+    const g = ctx.createRadialGradient(cx, cy+c*0.08, 0, cx, cy+c*0.08, c*0.36);
+    g.addColorStop(0, '#fff6d0'); g.addColorStop(0.5, s.color); g.addColorStop(1, 'rgba(255,90,20,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy+c*0.08, c*0.36, 0, Math.PI*2); ctx.fill();
+    ctx.fillStyle = s.color; ctx.beginPath();
+    ctx.moveTo(cx, cy-c*0.36); ctx.quadraticCurveTo(cx+c*0.26, cy-c*0.05, cx+c*0.14, cy+c*0.2);
+    ctx.quadraticCurveTo(cx, cy+c*0.32, cx-c*0.14, cy+c*0.2);
+    ctx.quadraticCurveTo(cx-c*0.26, cy-c*0.05, cx, cy-c*0.36); ctx.fill();
+    ctx.fillStyle = '#fff2b0'; ctx.beginPath();
+    ctx.moveTo(cx, cy-c*0.08); ctx.quadraticCurveTo(cx+c*0.1, cy+c*0.08, cx, cy+c*0.2); ctx.quadraticCurveTo(cx-c*0.1, cy+c*0.08, cx, cy-c*0.08); ctx.fill();
+  } else if(s.kind === 'fan'){
+    ctx.strokeStyle = s.color; ctx.lineWidth = 3.5; ctx.lineCap = 'round';
+    for(let k=-1;k<=1;k++){
+      const a = -Math.PI/2 + k*0.5;
+      const tx = cx + Math.cos(a)*c*0.34, ty = cy + c*0.06 + Math.sin(a)*c*0.34;
+      ctx.beginPath(); ctx.moveTo(cx, cy+c*0.26); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.fillStyle = '#fff2b0'; ctx.beginPath(); ctx.arc(tx, ty, 2.6, 0, Math.PI*2); ctx.fill();
+    }
+    ctx.lineCap = 'butt';
+  } else if(s.kind === 'nova'){
+    ctx.strokeStyle = s.color; ctx.lineWidth = 3;
+    ctx.beginPath(); ctx.arc(cx, cy, c*0.22, 0, Math.PI*2); ctx.stroke();
+    for(let k=0;k<10;k++){
+      const a = k*Math.PI*2/10, rr = c*(0.3 + (k%2)*0.06);
+      ctx.fillStyle = k%2 ? '#ffd35a' : '#ff5a2e';
+      ctx.beginPath(); ctx.arc(cx + Math.cos(a)*rr, cy + Math.sin(a)*rr, 2.6, 0, Math.PI*2); ctx.fill();
+    }
+    const g = ctx.createRadialGradient(cx, cy, 0, cx, cy, c*0.16); g.addColorStop(0, '#fff6d0'); g.addColorStop(1, 'rgba(255,90,20,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, c*0.16, 0, Math.PI*2); ctx.fill();
   }
+}
+function drawBagIcon(x, y, s){
+  const cx = x + s/2, cy = y + s/2;
+  ctx.fillStyle = C.iron; ctx.beginPath();
+  ctx.moveTo(cx-s*0.22, cy-s*0.05); ctx.quadraticCurveTo(cx-s*0.34, cy+s*0.32, cx, cy+s*0.32);
+  ctx.quadraticCurveTo(cx+s*0.34, cy+s*0.32, cx+s*0.22, cy-s*0.05); ctx.closePath(); ctx.fill();
+  ctx.fillStyle = C.ironDark; ctx.fillRect(cx-s*0.2, cy-s*0.14, s*0.4, s*0.1);
+  ctx.strokeStyle = C.ironLight; ctx.lineWidth = 2; ctx.strokeRect(cx-s*0.06, cy-s*0.02, s*0.12, s*0.12);
+  ctx.beginPath(); ctx.moveTo(cx-s*0.14, cy-s*0.14); ctx.quadraticCurveTo(cx, cy-s*0.34, cx+s*0.14, cy-s*0.14); ctx.stroke();
+}
+function drawChestIcon(x, y, s){
+  const cx = x + s/2, cy = y + s/2;
+  ctx.fillStyle = C.iron; ctx.fillRect(cx-s*0.3, cy-s*0.02, s*0.6, s*0.3);
+  ctx.beginPath(); ctx.moveTo(cx-s*0.3, cy-s*0.02); ctx.quadraticCurveTo(cx, cy-s*0.34, cx+s*0.3, cy-s*0.02); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle = C.ironDark; ctx.lineWidth = 2; ctx.strokeRect(cx-s*0.3, cy-s*0.02, s*0.6, s*0.3);
+  ctx.fillStyle = C.black; ctx.fillRect(cx-s*0.05, cy+s*0.04, s*0.1, s*0.1);
+}
+function itemDesc(it){
+  const p = [];
+  if(it.dmg) p.push('+' + it.dmg + ' de dano');
+  if(it.arm) p.push('+' + it.arm + ' de armadura');
+  if(it.hp) p.push('+' + it.hp + ' de vida');
+  if(it.rune) p.push('Melhora um item equipado');
+  if(it.potion) p.push('Vira uma poção');
+  return p.join('   ');
+}
 
-  // Minions
-  minions.forEach(m => {
-    if (!m.alive) return;
-    ctx.fillStyle = m.hitFlash > 0 ? THEME.ashText : THEME.lead;
-    ctx.strokeStyle = THEME.ironBorder;
-    ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(m.x, m.y, m.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  });
-
-  // Boss
-  if (boss.alive) {
-    ctx.fillStyle = THEME.bloodDeep;
-    ctx.strokeStyle = THEME.bossCrimson;
-    ctx.lineWidth = 4;
-    ctx.beginPath(); ctx.arc(boss.x, boss.y, boss.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-  }
-
-  // Jogador
-  ctx.fillStyle = THEME.agedIron;
-  ctx.strokeStyle = THEME.steelMuted;
-  ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(player.x, player.y, player.radius, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-
-  // Projéteis
-  projectiles.forEach(p => {
-    ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.radius, 0, Math.PI * 2); ctx.fill();
-  });
-
-  // Partículas
-  particles.forEach(p => {
-    ctx.globalAlpha = Math.max(0, p.life);
-    ctx.fillStyle = p.color;
-    ctx.beginPath(); ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2); ctx.fill();
-  });
-  ctx.globalAlpha = 1;
-
-  // Textos flutuantes
-  floatingTexts.forEach(t => {
-    ctx.globalAlpha = Math.max(0, t.life);
-    ctx.fillStyle = t.color;
-    ctx.font = 'bold 14px Cinzel, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(t.text, t.x, t.y);
-  });
-  ctx.globalAlpha = 1;
-
+// ---------- HUD ----------
+function drawOrb(cx, cy, r, frac, c1, c2, label, empty){
+  ctx.fillStyle = C.black; ctx.beginPath(); ctx.arc(cx, cy, r+13, 0, Math.PI*2); ctx.fill();
+  const rg = ctx.createLinearGradient(cx-r, cy-r, cx+r, cy+r); rg.addColorStop(0, C.ironLight); rg.addColorStop(0.5, C.ironDark); rg.addColorStop(1, C.iron);
+  ctx.strokeStyle = rg; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(cx, cy, r+8, 0, Math.PI*2); ctx.stroke();
+  ctx.strokeStyle = '#08080a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, r+3, 0, Math.PI*2); ctx.stroke();
+  ctx.fillStyle = C.iron;
+  for(let i=0;i<12;i++){ const a = i*Math.PI/6; ctx.beginPath(); ctx.arc(cx + Math.cos(a)*(r+8), cy + Math.sin(a)*(r+8), 2.2, 0, Math.PI*2); ctx.fill(); }
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.clip();
+  ctx.fillStyle = empty; ctx.fillRect(cx-r, cy-r, r*2, r*2);
+  const top = cy + r - r*2*frac;
+  const g = ctx.createLinearGradient(0, top, 0, cy+r); g.addColorStop(0, c1); g.addColorStop(1, c2);
+  ctx.fillStyle = g; ctx.fillRect(cx-r, top, r*2, cy+r-top);
+  ctx.fillStyle = 'rgba(255,255,255,0.12)'; ctx.beginPath(); ctx.ellipse(cx-r*0.3, cy-r*0.4, r*0.3, r*0.15, -0.5, 0, Math.PI*2); ctx.fill();
   ctx.restore();
+  ctx.fillStyle = C.text; ctx.font = 'bold ' + Math.round(r*0.3) + 'px Georgia'; ctx.textAlign = 'center';
+  ctx.fillText(label, cx, cy + r*0.12);
+}
+function drawHUD(){
+  drawOrb(R+14, H-R-14, R, player.hp/player.hpMax, '#c4262c', '#5a0f14', Math.ceil(player.hp) + '', '#120a0b');
+  drawOrb(W-R-14, H-R-14, R, player.mp/player.mpMax, '#4b8bff', '#122a66', Math.floor(player.mp) + '', '#080a12');
+
+  // pocoes ao lado da bola de vida
+  for(let i=0;i<3;i++){
+    const x = POT.x + i*(POT.w + 6);
+    stoneBox(x, POT.y, POT.w, POT.h);
+    if(i < potions){
+      const cx = x + POT.w/2, cy = POT.y + POT.h*0.62;
+      const g = ctx.createRadialGradient(cx-3, cy-3, 1, cx, cy, POT.w*0.32); g.addColorStop(0, '#ff8a6a'); g.addColorStop(1, '#8e1f1a');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, POT.w*0.3, 0, Math.PI*2); ctx.fill();
+      ctx.fillStyle = C.iron; ctx.fillRect(cx - POT.w*0.1, POT.y + POT.h*0.16, POT.w*0.2, POT.h*0.22);
+      ctx.fillStyle = C.ironLight; ctx.fillRect(cx - POT.w*0.13, POT.y + POT.h*0.14, POT.w*0.26, 3);
+    }
+  }
+  if(potions > 3){ ctx.fillStyle = C.text; ctx.font = 'bold 13px Georgia'; ctx.textAlign = 'left'; ctx.fillText('+' + (potions-3), POT.x + 3*(POT.w+6) + 2, POT.y + POT.h - 4); }
+
+  // seis espacos de poder ao lado da bola de mana
+  for(let i=0;i<SKILLS.length;i++){
+    const gx = i % SK.cols, gy = Math.floor(i / SK.cols);
+    const x = SK.ox + gx*SK.cell, y = SK.oy + gy*SK.cell;
+    const s = SKILLS[i];
+    const ready = s && skillCd[i] <= 0 && player.mp >= s.cost;
+    const chosen = selSkill === i;
+    stoneBox(x+1, y+1, SK.cell-2, SK.cell-2, chosen ? C.glow : (ready ? C.ironLight : null));
+    if(chosen){ ctx.strokeStyle = C.glow; ctx.lineWidth = 2; ctx.strokeRect(x-1, y-1, SK.cell+2, SK.cell+2); }
+    if(!s) continue;
+    ctx.globalAlpha = ready ? 1 : 0.4;
+    drawSkillIcon(s, x, y, SK.cell);
+    ctx.globalAlpha = 1;
+    if(skillCd[i] > 0){ ctx.fillStyle = 'rgba(0,0,0,0.6)'; ctx.fillRect(x+3, y+3, SK.cell-6, (SK.cell-6)*(skillCd[i]/s.cd)); }
+    ctx.fillStyle = C.dim; ctx.font = '10px Georgia'; ctx.textAlign = 'left';
+    ctx.fillText('' + (i+1), x+5, y+13);
+  }
+
+  // mochila (canto de cima a direita) e baú (canto de cima a esquerda)
+  stoneBox(BAGBTN.x, BAGBTN.y, BAGBTN.s, BAGBTN.s); drawBagIcon(BAGBTN.x, BAGBTN.y, BAGBTN.s);
+  stoneBox(STASHBTN.x, STASHBTN.y, STASHBTN.s, STASHBTN.s); drawChestIcon(STASHBTN.x, STASHBTN.y, STASHBTN.s);
+
+  // equipamento em uso
+  const s = EQHUD.s; let ex = EQHUD.x;
+  for(const sl of SLOTS){
+    stoneBox(ex, EQHUD.y, s, s);
+    if(equip[sl]) drawItemIcon(equip[sl], ex+3, EQHUD.y+3, s-6, s-6);
+    ex += s + 4;
+  }
+
+  ctx.fillStyle = C.text; ctx.font = '14px Georgia'; ctx.textAlign = 'center';
+  ctx.fillText('Monstros derrotados: ' + kills, W/2, 24);
+
+  if(toast.t > 0){
+    ctx.globalAlpha = Math.min(1, toast.t*2);
+    ctx.fillStyle = C.text; ctx.font = 'bold 18px Georgia'; ctx.textAlign = 'center';
+    ctx.fillText(toast.text, W/2, H*0.22);
+    ctx.globalAlpha = 1;
+  }
+  if(kills === 0 && time < 25 && !player.dead){
+    ctx.fillStyle = 'rgba(230,233,238,0.75)'; ctx.font = '14px Georgia'; ctx.textAlign = 'center';
+    ctx.fillText('Segure e arraste para andar · Toque num poder e arraste para mirar', W/2, H*0.12);
+  }
+  if(selSkill >= 0 && !aimTouch){
+    ctx.fillStyle = C.glow; ctx.font = 'bold 15px Georgia'; ctx.textAlign = 'center';
+    ctx.fillText('Arraste na tela para mirar e solte para lançar', W/2, H*0.18);
+  }
+  if(moveTouch){
+    ctx.strokeStyle = 'rgba(230,233,238,0.14)'; ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(moveTouch.ox, moveTouch.oy, 40, 0, Math.PI*2); ctx.stroke();
+    ctx.fillStyle = 'rgba(230,233,238,0.18)'; ctx.beginPath(); ctx.arc(moveTouch.x, moveTouch.y, 14, 0, Math.PI*2); ctx.fill();
+  }
+}
+function drawWorldOverlays(){
+  for(const m of monsters){
+    if(m.hp >= m.hpMax) continue;
+    const p = worldToScreen(m.x, m.r*2 + 0.4, m.z);
+    const w = m.big ? 54 : 36;
+    ctx.fillStyle = '#000'; ctx.fillRect(p.x - w/2, p.y, w, 5);
+    ctx.fillStyle = '#a82a2a'; ctx.fillRect(p.x - w/2, p.y, w*(m.hp/m.hpMax), 5);
+  }
+  if(aimTouch && selSkill >= 0){
+    const hs = heroScreen();
+    const col = SKILLS[selSkill] ? SKILLS[selSkill].color : '#ffffff';
+    ctx.strokeStyle = col; ctx.lineWidth = 3; ctx.setLineDash([8, 6]);
+    ctx.beginPath(); ctx.moveTo(hs.x, hs.y); ctx.lineTo(aimTouch.x, aimTouch.y); ctx.stroke(); ctx.setLineDash([]);
+    ctx.fillStyle = col; ctx.beginPath(); ctx.arc(aimTouch.x, aimTouch.y, 8, 0, Math.PI*2); ctx.fill();
+  }
+}
+function drawDead(){
+  ctx.fillStyle = 'rgba(0,0,0,0.75)'; ctx.fillRect(0, 0, W, H);
+  ctx.fillStyle = '#b02a2a'; ctx.font = 'bold 40px Georgia'; ctx.textAlign = 'center';
+  ctx.fillText('Você caiu em Valdoria', W/2, H/2 - 10);
+  ctx.fillStyle = C.text; ctx.font = '20px Georgia';
+  ctx.fillText('Monstros derrotados: ' + kills, W/2, H/2 + 22);
+  ctx.fillText('Toque na tela para tentar de novo', W/2, H/2 + 52);
 }
 
-showToast('Bem-vindo a Cinzas de Valdoria!');
-requestAnimationFrame(loop);
+// ---------- Mochila e baú ----------
+function drawPanelFrame(x, y, w, h, title){
+  const g = ctx.createLinearGradient(x, y, x, y+h); g.addColorStop(0, '#1d1f24'); g.addColorStop(1, '#0f1013');
+  ctx.fillStyle = '#050506'; ctx.fillRect(x-4, y-4, w+8, h+8);
+  ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
+  ctx.strokeStyle = C.iron; ctx.lineWidth = 3; ctx.strokeRect(x+1.5, y+1.5, w-3, h-3);
+  ctx.strokeStyle = C.ironDark; ctx.lineWidth = 1; ctx.strokeRect(x+7.5, y+7.5, w-15, h-15);
+  ctx.fillStyle = C.ironDark;
+  const k = 16;
+  for(const [cx, cy, sx, sy] of [[x, y, 1, 1], [x+w, y, -1, 1], [x, y+h, 1, -1], [x+w, y+h, -1, -1]]){
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx+sx*k, cy); ctx.lineTo(cx, cy+sy*k); ctx.closePath(); ctx.fill();
+  }
+  ctx.fillStyle = C.text; ctx.font = 'bold 17px Georgia'; ctx.textAlign = 'left';
+  ctx.fillText(title, x+14, y+30);
+  ctx.strokeStyle = C.iron; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(x+12, y+38); ctx.lineTo(x+w-12, y+38); ctx.stroke();
+}
+function drawGrid(c, gx, gy){
+  const cs = INV.cell;
+  ctx.fillStyle = '#08080a'; ctx.fillRect(gx-3, gy-3, GRID_W*cs+6, GRID_H*cs+6);
+  for(let y=0;y<GRID_H;y++) for(let x=0;x<GRID_W;x++){ ctx.fillStyle = '#121316'; ctx.fillRect(gx + x*cs + 1, gy + y*cs + 1, cs-2, cs-2); }
+  ctx.strokeStyle = C.ironDark; ctx.lineWidth = 2; ctx.strokeRect(gx-3, gy-3, GRID_W*cs+6, GRID_H*cs+6);
+  for(const it of c.items){
+    if(drag && drag.moved && drag.it === it) continue;
+    drawItemIcon(it, gx + it.gx*cs + 1, gy + it.gy*cs + 1, it.w*cs - 2, it.h*cs - 2);
+    if(sel === it){ ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.strokeRect(gx + it.gx*cs + 2, gy + it.gy*cs + 2, it.w*cs - 4, it.h*cs - 4); }
+  }
+}
+function drawPanels(){
+  ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(0, 0, W, H);
+  const cs = INV.cell;
+
+  // mochila: equipamento em cima e grade embaixo
+  drawPanelFrame(INV.bx, INV.by, INV.bw, INV.bh, 'Mochila');
+  const cb = closeBtn();
+  stoneBox(cb.x, cb.y, cb.w, cb.h);
+  ctx.strokeStyle = C.text; ctx.lineWidth = 2; ctx.beginPath();
+  ctx.moveTo(cb.x+7, cb.y+7); ctx.lineTo(cb.x+cb.w-7, cb.y+cb.h-7); ctx.moveTo(cb.x+cb.w-7, cb.y+7); ctx.lineTo(cb.x+7, cb.y+cb.h-7); ctx.stroke();
+  for(let i=0;i<SLOTS.length;i++){
+    const s = SLOTS[i], r = eqRect(i);
+    ctx.fillStyle = '#16171b'; ctx.fillRect(r.x, r.y, r.w, r.h);
+    ctx.strokeStyle = (drag && drag.moved && drag.it.slot === s) ? C.glow : C.iron; ctx.lineWidth = 2; ctx.strokeRect(r.x+1, r.y+1, r.w-2, r.h-2);
+    if(equip[s]){
+      if(!(drag && drag.moved && drag.it === equip[s])) drawItemIcon(equip[s], r.x+2, r.y+2, r.w-4, r.h-4);
+    } else {
+      ctx.fillStyle = C.dim; ctx.font = '10px Georgia'; ctx.textAlign = 'center'; ctx.fillText(SLOT_NAME[s], r.x + r.w/2, r.y + r.h/2 + 3);
+    }
+    if(sel && sel === equip[s]){ ctx.strokeStyle = '#ffffff'; ctx.lineWidth = 2; ctx.strokeRect(r.x+2, r.y+2, r.w-4, r.h-4); }
+  }
+  drawGrid(bagC, INV.gx, INV.gy);
+  const fy = INV.gy + GRID_H*cs + 6;
+  ctx.textAlign = 'left';
+  if(sel){
+    ctx.fillStyle = sel.rar.c; ctx.font = 'bold 12px Georgia'; ctx.fillText(sel.name + ' (' + sel.rar.n + ')', INV.gx, fy + 16);
+    ctx.fillStyle = C.text; ctx.font = '12px Georgia'; ctx.fillText(itemDesc(sel), INV.gx, fy + 32);
+  } else {
+    ctx.fillStyle = C.ironLight; ctx.font = '12px Georgia';
+    ctx.fillText('Dano +' + player.dmgBonus + '  Armadura ' + player.armor + '  Vida ' + Math.ceil(player.hp) + '/' + player.hpMax, INV.gx, fy + 16);
+    ctx.fillStyle = C.dim; ctx.fillText('Arraste os itens ou toque para ver.', INV.gx, fy + 32);
+  }
+  for(const ab of invButtons()){
+    const on = !!sel;
+    stoneBox(ab.x, ab.y, ab.w, ab.h, on ? C.ironLight : C.ironDark);
+    ctx.fillStyle = on ? C.text : C.dim; ctx.font = 'bold 14px Georgia'; ctx.textAlign = 'center';
+    let lab = 'Largar';
+    if(ab.act === 'use') lab = (sel && isEquipped(sel)) ? 'Tirar' : ((sel && (sel.rune || sel.potion)) ? 'Usar' : 'Equipar');
+    ctx.fillText(lab, ab.x + ab.w/2, ab.y + ab.h/2 + 5);
+  }
+
+  // baú com abas
+  if(panel === 2){
+    drawPanelFrame(INV.sx, INV.sy, INV.bw, INV.bh, 'Baú');
+    for(let i=0;i<3;i++){
+      const t = tabRect(i), act = i === stashTab;
+      stoneBox(t.x, t.y, t.w, t.h, act ? C.ironLight : C.ironDark);
+      ctx.fillStyle = act ? C.text : C.dim; ctx.font = 'bold 13px Georgia'; ctx.textAlign = 'center';
+      ctx.fillText('Aba ' + (i+1), t.x + t.w/2, t.y + t.h/2 + 5);
+    }
+    drawGrid(stashC[stashTab], INV.sgx, INV.sgy);
+    ctx.fillStyle = C.dim; ctx.font = '12px Georgia'; ctx.textAlign = 'left';
+    ctx.fillText('Arraste itens entre o baú e a mochila.', INV.sgx, fy + 16);
+    ctx.fillText('Cada aba guarda uma grade.', INV.sgx, fy + 32);
+  }
+
+  // item sendo arrastado
+  if(drag && drag.moved){
+    const it = drag.it, w = it.w*cs, h = it.h*cs;
+    ctx.globalAlpha = 0.85; drawItemIcon(it, drag.x - w/2, drag.y - h/2, w, h); ctx.globalAlpha = 1;
+  }
+}
+
+// ---------- Quadro ----------
+let lastFilter = '';
+function frame(now){
+  const dt = Math.min(0.05, (now - last)/1000); last = now;
+  ctx.clearRect(0, 0, W, H);
+  if(!started){ time += dt; drawStart(dt); requestAnimationFrame(frame); return; }
+  update(dt);
+  syncScene();
+  const flt = panel ? 'blur(5px) brightness(0.45)' : 'none';
+  if(flt !== lastFilter){ glCv.style.filter = flt; lastFilter = flt; }
+  renderer.render(scene, camera);
+  drawWorldOverlays();
+  drawHUD();
+  if(panel) drawPanels();
+  if(player.dead) drawDead();
+  requestAnimationFrame(frame);
+}
+
+// ---------- Inicio ----------
+window.addEventListener('resize', resize);
+const vp = document.querySelector('meta[name=viewport]');
+if(vp) vp.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
+glCv.style.height = '100dvh'; cv.style.height = '100dvh';
+lantern.shadow.mapSize.set(512, 512);
+resize();
+recalcStats(); player.hp = player.hpMax;
+startMonsters();
+requestAnimationFrame(frame);
+
+if('serviceWorker' in navigator){
+  window.addEventListener('load', () => navigator.serviceWorker.register('sw.js'));
+}
+</script>
+</body>
+</html>
