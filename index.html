@@ -37,7 +37,7 @@ scene.fog = new THREE.Fog(0x050403, 14, 38);
 const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 120);
 const CAM_OFF = new THREE.Vector3(0, 15, 12);
 
-scene.add(new THREE.AmbientLight(0x2a2438, 0.55));
+scene.add(new THREE.AmbientLight(0x3a3552, 1.0));
 const lantern = new THREE.PointLight(0xffa850, 2.2, 26, 1.6);
 lantern.castShadow = true;
 scene.add(lantern);
@@ -203,13 +203,15 @@ const C = { black:'#0b0b0d', panel:'#17181c', panel2:'#202228', iron:'#6d727b', 
 const geoSphere = new THREE.SphereGeometry(1, 12, 10);
 const geoBox = new THREE.BoxGeometry(1, 1, 1);
 const geoRing = new THREE.TorusGeometry(1, 0.08, 8, 28);
-const monMat = new THREE.MeshStandardMaterial({ color: 0x3d4a3a, roughness: 0.9 });
-const monBigMat = new THREE.MeshStandardMaterial({ color: 0x5a1d1d, roughness: 0.9 });
+const monMat = new THREE.MeshStandardMaterial({ color: 0x4d5f4a, roughness: 0.9, emissive: 0x1b2a19 });
+const monBigMat = new THREE.MeshStandardMaterial({ color: 0x6a2424, roughness: 0.9, emissive: 0x2a0b0b });
 const monHitMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
 const eyeMat = new THREE.MeshBasicMaterial({ color: 0xffcc33 });
 const matCache = {};
 function basicMat(color){ return matCache[color] || (matCache[color] = new THREE.MeshBasicMaterial({ color: new THREE.Color(color) })); }
 player.mvx = 0; player.mvz = 0;
+
+let manaPotions = 2;
 
 // ---------- Estado de toque e paineis ----------
 let moveTouch = null;
@@ -328,13 +330,30 @@ function drinkPotion(){
   addFx('ring', player.x, 0.1, player.z, 0.6, 1.0, 0x5adc78);
 }
 
+function drinkMana(){
+  if(player.dead) return;
+  if(manaPotions <= 0){ say('Sem poções de mana'); return; }
+  if(player.mp >= player.mpMax){ say('Mana cheia'); return; }
+  manaPotions--; player.mp = Math.min(player.mpMax, player.mp + 40);
+  addFx('ring', player.x, 0.1, player.z, 0.6, 1.0, 0x4b8bff);
+}
+function usePotionSlot(i){
+  if(i === 0) drinkPotion();
+  else if(i === 1) drinkMana();
+  else say('Esta poção ainda não está disponível');
+}
+function potionAt(px, py){
+  for(let i=0;i<4;i++){ const x = POT.x + i*(POT.w + 6); if(inRect(px, py, x, POT.y, POT.w, POT.h)) return i; }
+  return -1;
+}
+
 function restart(){
   player.x = 0; player.z = 0; player.mp = player.mpMax; player.dead = false; player.shield = 4; player.mvx = 0; player.mvz = 0;
   for(const m of monsters) removeMonster(m); monsters.length = 0;
   for(const s of shots) removeShot(s); shots.length = 0;
   for(const l of drops) removeDrop(l); drops.length = 0;
   for(const f of fx){ scene.remove(f.mesh); f.mat.dispose(); } fx.length = 0;
-  kills = 0; potions = 3; moveTouch = null; aimTouch = null; selSkill = -1; panel = 0; sel = null; drag = null;
+  kills = 0; potions = 3; manaPotions = 2; moveTouch = null; aimTouch = null; selSkill = -1; panel = 0; sel = null; drag = null;
   recalcStats(); player.hp = player.hpMax;
   for(let i=0;i<skillCd.length;i++) skillCd[i] = 0;
   startMonsters();
@@ -354,10 +373,10 @@ function layoutHUD(){
   SK.oy = H - 14 - SK.cell*SK.rows;
   POT.w = Math.max(30, Math.min(40, Math.floor(SK.cell*0.8)));
   POT.h = Math.min(58, Math.floor(SK.cell*1.15));
-  POT.x = R*2 + 36; POT.y = H - 14 - POT.h;
+  POT.x = Math.floor(((R*2 + 30) + SK.ox)/2 - (4*(POT.w + 6) - 6)/2); POT.y = H - 14 - POT.h;
   BAGBTN.s = STASHBTN.s = Math.max(40, Math.min(50, Math.floor(H*0.12)));
-  BAGBTN.x = W - BAGBTN.s - 12; BAGBTN.y = 12;
-  STASHBTN.x = 12; STASHBTN.y = 12;
+  BAGBTN.x = 12; BAGBTN.y = 12;
+  STASHBTN.x = 12 + BAGBTN.s + 8; STASHBTN.y = 12;
   EQHUD.s = Math.max(26, Math.min(34, Math.floor(W/24)));
   EQHUD.x = 12; EQHUD.y = STASHBTN.y + STASHBTN.s + 8;
 }
@@ -551,7 +570,8 @@ function onDown(id, px, py){
   if(panel){ panelDown(id, px, py); return; }
   if(inRect(px,py,BAGBTN.x,BAGBTN.y,BAGBTN.s,BAGBTN.s)){ openPanel(1); return; }
   if(inRect(px,py,STASHBTN.x,STASHBTN.y,STASHBTN.s,STASHBTN.s)){ openPanel(2); return; }
-  if(inRect(px,py,POT.x,POT.y,(POT.w+6)*3,POT.h)){ drinkPotion(); return; }
+  const pi = potionAt(px, py);
+  if(pi >= 0){ usePotionSlot(pi); return; }
   const si = skillAt(px, py);
   if(si >= 0){ tapSkill(si); return; }
   if(selSkill >= 0 && !aimTouch){ aimTouch = { id, sx:px, sy:py, x:px, y:py }; return; }
@@ -598,7 +618,7 @@ window.addEventListener('keydown', e => {
   if(e.key === 'i') openPanel(1);
   if(e.key === 'b') openPanel(2);
   if(e.key === 'r' && player.dead) restart();
-});// ---------- Peca de interface em chumbo ----------
+});// ---------- Peça de interface em chumbo ----------
 function stoneBox(x, y, w, h, glow){
   const g = ctx.createLinearGradient(x, y, x, y+h); g.addColorStop(0, C.panel2); g.addColorStop(1, C.panel);
   ctx.fillStyle = g; ctx.fillRect(x, y, w, h);
@@ -611,7 +631,7 @@ function stoneBox(x, y, w, h, glow){
   }
 }
 
-// ---------- Tela de inicio ----------
+// ---------- Tela de início ----------
 const startBtn = { x:0, y:0, w:220, h:56 };
 const embers = [];
 for(let i=0;i<60;i++){ embers.push({ x:Math.random(), y:Math.random(), s:0.05+Math.random()*0.1, r:1+Math.random()*2.2, p:Math.random()*6 }); }
@@ -633,13 +653,15 @@ function drawStart(dt){
   ctx.fillText('DE VALDORIA', W/2, H*0.30 + m*0.14);
   ctx.strokeStyle = C.iron; ctx.lineWidth = 2;
   ctx.beginPath(); ctx.moveTo(W*0.3, H*0.30 + m*0.18); ctx.lineTo(W*0.7, H*0.30 + m*0.18); ctx.stroke();
-  startBtn.w = Math.min(260, W*0.5); startBtn.h = 56; startBtn.x = W/2 - startBtn.w/2; startBtn.y = H*0.72;
+  startBtn.w = Math.min(260, W*0.5); startBtn.h = 56; startBtn.x = W/2 - startBtn.w/2; startBtn.y = H*0.70;
   stoneBox(startBtn.x, startBtn.y, startBtn.w, startBtn.h, C.ironLight);
   ctx.fillStyle = C.text; ctx.font = 'bold 26px Georgia'; ctx.textAlign = 'center';
   ctx.fillText('Jogar', W/2, startBtn.y + startBtn.h/2 + 9);
+  ctx.fillStyle = C.dim; ctx.font = '14px Georgia';
+  ctx.fillText('Segure e arraste para andar · Toque num poder e arraste para mirar', W/2, startBtn.y + startBtn.h + 28);
 }
 
-// ---------- Atualizacao do jogo ----------
+// ---------- Atualização do jogo ----------
 let last = performance.now();
 let spawnT = 0;
 function update(dt){
@@ -699,6 +721,7 @@ function update(dt){
       kills++;
       addFx('ring', m.x, 0.3, m.z, 0.4, m.r, 0xffffff);
       if(Math.random() < (m.big ? 1.0 : 0.35)) spawnDrop(m.x, m.z, makeItem());
+      if(Math.random() < 0.12){ manaPotions = Math.min(9, manaPotions + 1); say('Poção de mana'); }
       removeMonster(m); monsters.splice(i, 1);
     }
   }
@@ -735,7 +758,7 @@ function syncScene(){
   camera.lookAt(player.x, 0.6, player.z);
 }
 
-// ---------- Icones nossos ----------
+// ---------- Ícones nossos ----------
 function drawItemIcon(it, x, y, w, h){
   ctx.fillStyle = '#121316'; ctx.fillRect(x+1, y+1, w-2, h-2);
   ctx.strokeStyle = it.rar.c; ctx.lineWidth = 2; ctx.strokeRect(x+1.5, y+1.5, w-3, h-3);
@@ -819,14 +842,25 @@ function itemDesc(it){
   return p.join('   ');
 }
 
-// ---------- HUD ----------
+// ---------- Orbes góticas, trilho e poções ----------
 function drawOrb(cx, cy, r, frac, c1, c2, label, empty){
-  ctx.fillStyle = C.black; ctx.beginPath(); ctx.arc(cx, cy, r+13, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = C.black; ctx.beginPath(); ctx.arc(cx, cy, r+15, 0, Math.PI*2); ctx.fill();
+  // espinhos góticos em volta do aro
+  ctx.fillStyle = C.ironDark; ctx.strokeStyle = C.iron; ctx.lineWidth = 1;
+  for(let i=0;i<8;i++){
+    const a = i*Math.PI/4 - Math.PI/2, long = (i%2 === 0);
+    const r0 = r+9, r1 = r + (long ? 22 : 16), w = long ? 0.13 : 0.1;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(a-w)*r0, cy + Math.sin(a-w)*r0);
+    ctx.lineTo(cx + Math.cos(a)*r1, cy + Math.sin(a)*r1);
+    ctx.lineTo(cx + Math.cos(a+w)*r0, cy + Math.sin(a+w)*r0);
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+  }
   const rg = ctx.createLinearGradient(cx-r, cy-r, cx+r, cy+r); rg.addColorStop(0, C.ironLight); rg.addColorStop(0.5, C.ironDark); rg.addColorStop(1, C.iron);
   ctx.strokeStyle = rg; ctx.lineWidth = 9; ctx.beginPath(); ctx.arc(cx, cy, r+8, 0, Math.PI*2); ctx.stroke();
   ctx.strokeStyle = '#08080a'; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(cx, cy, r+3, 0, Math.PI*2); ctx.stroke();
-  ctx.fillStyle = C.iron;
-  for(let i=0;i<12;i++){ const a = i*Math.PI/6; ctx.beginPath(); ctx.arc(cx + Math.cos(a)*(r+8), cy + Math.sin(a)*(r+8), 2.2, 0, Math.PI*2); ctx.fill(); }
+  ctx.fillStyle = C.ironLight;
+  for(let i=0;i<16;i++){ const a = i*Math.PI/8; ctx.beginPath(); ctx.arc(cx + Math.cos(a)*(r+8), cy + Math.sin(a)*(r+8), 1.8, 0, Math.PI*2); ctx.fill(); }
   ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.clip();
   ctx.fillStyle = empty; ctx.fillRect(cx-r, cy-r, r*2, r*2);
   const top = cy + r - r*2*frac;
@@ -837,25 +871,130 @@ function drawOrb(cx, cy, r, frac, c1, c2, label, empty){
   ctx.fillStyle = C.text; ctx.font = 'bold ' + Math.round(r*0.3) + 'px Georgia'; ctx.textAlign = 'center';
   ctx.fillText(label, cx, cy + r*0.12);
 }
+function drawRail(){
+  const x0 = R*2 + 22, x1 = W - R*2 - 22, y = H - 22, h = 14;
+  const g = ctx.createLinearGradient(0, y, 0, y+h); g.addColorStop(0, C.iron); g.addColorStop(0.5, C.ironDark); g.addColorStop(1, C.black);
+  ctx.fillStyle = g; ctx.fillRect(x0, y, x1-x0, h);
+  ctx.strokeStyle = C.ironLight; ctx.lineWidth = 1; ctx.strokeRect(x0+0.5, y+0.5, x1-x0-1, h-1);
+  ctx.fillStyle = C.ironLight;
+  for(let x = x0+12; x < x1-6; x += 28){ ctx.beginPath(); ctx.arc(x, y+h/2, 1.8, 0, Math.PI*2); ctx.fill(); }
+}
+const POT_COL = ['#e0353a', '#3f78e0', '#e0952a', '#8a4fd1'];
+function archPath(x, y, w, h){
+  ctx.beginPath(); ctx.moveTo(x, y+h); ctx.lineTo(x, y + w/2);
+  ctx.arc(x + w/2, y + w/2, w/2, Math.PI, 0);
+  ctx.lineTo(x+w, y+h); ctx.closePath();
+}
+function drawPotionSlot(i){
+  const x = POT.x + i*(POT.w + 6), y = POT.y, w = POT.w, h = POT.h;
+  const count = i === 0 ? potions : (i === 1 ? manaPotions : 0);
+  const live = i < 2, avail = live && count > 0;
+  const g = ctx.createLinearGradient(x, y, x, y+h); g.addColorStop(0, C.panel2); g.addColorStop(1, C.black);
+  archPath(x, y, w, h); ctx.fillStyle = g; ctx.fill();
+  ctx.strokeStyle = live ? C.ironLight : C.iron; ctx.lineWidth = 2; archPath(x+1, y+1, w-2, h-2); ctx.stroke();
+  ctx.strokeStyle = 'rgba(0,0,0,0.7)'; ctx.lineWidth = 1; archPath(x+4, y+4, w-8, h-8); ctx.stroke();
+  const cx = x + w/2, by = y + h*0.60, br = w*0.28;
+  ctx.globalAlpha = avail ? 1 : (live ? 0.25 : 0.35);
+  const lg = ctx.createRadialGradient(cx-2, by-2, 1, cx, by, br*1.2); lg.addColorStop(0, '#ffffff'); lg.addColorStop(0.35, POT_COL[i]); lg.addColorStop(1, '#14090a');
+  ctx.fillStyle = lg; ctx.beginPath(); ctx.arc(cx, by, br, 0, Math.PI*2); ctx.fill();
+  ctx.fillStyle = C.ironLight; ctx.fillRect(cx - br*0.35, by - br*1.55, br*0.7, br*0.8);
+  ctx.fillStyle = C.iron; ctx.fillRect(cx - br*0.5, by - br*1.7, br, 3);
+  if(avail){
+    const gl = ctx.createRadialGradient(cx, by, 0, cx, by, br*2.2); gl.addColorStop(0, POT_COL[i] + '55'); gl.addColorStop(1, 'rgba(0,0,0,0)');
+    ctx.fillStyle = gl; ctx.beginPath(); ctx.arc(cx, by, br*2.2, 0, Math.PI*2); ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+  // crânio sutil, quantidade e etiqueta numerada
+  const sx = x + w - 8, sy = y + h*0.34;
+  ctx.fillStyle = 'rgba(200,205,214,0.45)'; ctx.beginPath(); ctx.arc(sx, sy, 3.4, 0, Math.PI*2); ctx.fill(); ctx.fillRect(sx-2, sy+2, 4, 2.4);
+  ctx.fillStyle = C.black; ctx.fillRect(sx-2.2, sy-1, 1.6, 1.6); ctx.fillRect(sx+0.6, sy-1, 1.6, 1.6);
+  if(count > 0){ ctx.fillStyle = C.text; ctx.font = 'bold 10px Georgia'; ctx.textAlign = 'center'; ctx.fillText('' + count, x + 10, y + h*0.34 + 3); }
+  ctx.fillStyle = C.black; ctx.fillRect(cx-7, y+h-13, 14, 11);
+  ctx.strokeStyle = C.iron; ctx.lineWidth = 1; ctx.strokeRect(cx-6.5, y+h-12.5, 13, 10);
+  ctx.fillStyle = C.text; ctx.font = 'bold 9px Georgia'; ctx.textAlign = 'center'; ctx.fillText('' + (i+1), cx, y+h-4.5);
+}
+
+// ---------- Minimapa com relevo ----------
+const MM = { r:54, range:20, size:256, tex:null };
+function buildMinimapTex(){
+  const S = MM.size, cvs = document.createElement('canvas'); cvs.width = S; cvs.height = S;
+  const g = cvs.getContext('2d'), img = g.createImageData(S, S);
+  function hash(x, y){ const s = Math.sin(x*127.1 + y*311.7)*43758.5453; return s - Math.floor(s); }
+  function noise(x, y){
+    const xi = Math.floor(x), yi = Math.floor(y), xf = x - xi, yf = y - yi;
+    const u = xf*xf*(3 - 2*xf), v = yf*yf*(3 - 2*yf);
+    const a = hash(xi, yi), b = hash(xi+1, yi), c2 = hash(xi, yi+1), d = hash(xi+1, yi+1);
+    return a + (b - a)*u + (c2 - a)*v + (a - b - c2 + d)*u*v;
+  }
+  const hq = new Float32Array(S*S);
+  for(let y=0;y<S;y++) for(let x=0;x<S;x++){
+    const v = noise(x*0.03, y*0.03)*0.55 + noise(x*0.08, y*0.08)*0.3 + noise(x*0.2, y*0.2)*0.15;
+    hq[y*S + x] = Math.floor(v*6)/6;
+  }
+  for(let y=0;y<S;y++) for(let x=0;x<S;x++){
+    const h0 = hq[y*S + x];
+    const hn = hq[Math.max(0, y-1)*S + Math.max(0, x-1)], hs = hq[Math.min(S-1, y+1)*S + Math.min(S-1, x+1)];
+    const base = 30 + h0*95;
+    const v = Math.max(0, Math.min(255, base + (hn - hs)*300));
+    const k = (y*S + x)*4;
+    img.data[k] = v*0.9; img.data[k+1] = v*0.97; img.data[k+2] = Math.min(255, v*1.12); img.data[k+3] = 255;
+  }
+  g.putImageData(img, 0, 0);
+  MM.tex = cvs;
+}
+function drawMinimap(){
+  const r = MM.r, cx = W - r - 16, cy = r + 16;
+  const ppu = MM.size/WORLD, win = MM.range*2*ppu, scale = (r*2)/win;
+  const sx = (player.x + WORLD/2 - MM.range)*ppu, sy = (player.z + WORLD/2 - MM.range)*ppu;
+  ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, Math.PI*2); ctx.clip();
+  ctx.fillStyle = '#050607'; ctx.fillRect(cx-r, cy-r, r*2, r*2);
+  if(MM.tex){
+    ctx.globalAlpha = 0.92;
+    ctx.drawImage(MM.tex, 0, 0, MM.size, MM.size, cx - r - sx*scale, cy - r - sy*scale, MM.size*scale, MM.size*scale);
+    ctx.globalAlpha = 1;
+  }
+  const vg = ctx.createRadialGradient(cx, cy, r*0.5, cx, cy, r);
+  vg.addColorStop(0, 'rgba(0,0,0,0)'); vg.addColorStop(1, 'rgba(0,0,0,0.6)');
+  ctx.fillStyle = vg; ctx.fillRect(cx-r, cy-r, r*2, r*2);
+  for(const l of drops){
+    const dx = (l.x - player.x)/MM.range*r, dz = (l.z - player.z)/MM.range*r;
+    if(Math.hypot(dx, dz) > r-3) continue;
+    ctx.fillStyle = l.it.rar.c; ctx.fillRect(cx + dx - 1.5, cy + dz - 1.5, 3, 3);
+  }
+  for(const m of monsters){
+    const dx = (m.x - player.x)/MM.range*r, dz = (m.z - player.z)/MM.range*r;
+    if(Math.hypot(dx, dz) > r-3) continue;
+    const rr = m.big ? 7 : 5;
+    const g = ctx.createRadialGradient(cx + dx, cy + dz, 0, cx + dx, cy + dz, rr);
+    g.addColorStop(0, '#ff6a5a'); g.addColorStop(1, 'rgba(255,60,40,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx + dx, cy + dz, rr, 0, Math.PI*2); ctx.fill();
+  }
+  const pg = ctx.createRadialGradient(cx, cy, 0, cx, cy, 9);
+  pg.addColorStop(0, '#ffffff'); pg.addColorStop(0.4, 'rgba(207,227,255,0.9)'); pg.addColorStop(1, 'rgba(207,227,255,0)');
+  ctx.fillStyle = pg; ctx.beginPath(); ctx.arc(cx, cy, 9, 0, Math.PI*2); ctx.fill();
+  const fx2 = Math.sin(player.face), fz2 = Math.cos(player.face);
+  ctx.fillStyle = '#ffffff'; ctx.beginPath();
+  ctx.moveTo(cx + fx2*9, cy + fz2*9);
+  ctx.lineTo(cx + fz2*3.5 + fx2*3, cy - fx2*3.5 + fz2*3);
+  ctx.lineTo(cx - fz2*3.5 + fx2*3, cy + fx2*3.5 + fz2*3);
+  ctx.closePath(); ctx.fill();
+  ctx.restore();
+  // borda de vidro fosco, translúcida e sem aro sólido
+  const rg = ctx.createRadialGradient(cx, cy, r-4, cx, cy, r+7);
+  rg.addColorStop(0, 'rgba(200,215,230,0)'); rg.addColorStop(0.45, 'rgba(200,215,230,0.22)'); rg.addColorStop(1, 'rgba(200,215,230,0)');
+  ctx.fillStyle = rg; ctx.beginPath(); ctx.arc(cx, cy, r+7, 0, Math.PI*2); ctx.fill();
+  ctx.strokeStyle = 'rgba(255,255,255,0.28)'; ctx.lineWidth = 1.5;
+  ctx.beginPath(); ctx.arc(cx, cy, r, Math.PI*1.05, Math.PI*1.6); ctx.stroke();
+}
+
+// ---------- HUD ----------
 function drawHUD(){
+  drawRail();
   drawOrb(R+14, H-R-14, R, player.hp/player.hpMax, '#c4262c', '#5a0f14', Math.ceil(player.hp) + '', '#120a0b');
   drawOrb(W-R-14, H-R-14, R, player.mp/player.mpMax, '#4b8bff', '#122a66', Math.floor(player.mp) + '', '#080a12');
+  for(let i=0;i<4;i++) drawPotionSlot(i);
 
-  // pocoes ao lado da bola de vida
-  for(let i=0;i<3;i++){
-    const x = POT.x + i*(POT.w + 6);
-    stoneBox(x, POT.y, POT.w, POT.h);
-    if(i < potions){
-      const cx = x + POT.w/2, cy = POT.y + POT.h*0.62;
-      const g = ctx.createRadialGradient(cx-3, cy-3, 1, cx, cy, POT.w*0.32); g.addColorStop(0, '#ff8a6a'); g.addColorStop(1, '#8e1f1a');
-      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(cx, cy, POT.w*0.3, 0, Math.PI*2); ctx.fill();
-      ctx.fillStyle = C.iron; ctx.fillRect(cx - POT.w*0.1, POT.y + POT.h*0.16, POT.w*0.2, POT.h*0.22);
-      ctx.fillStyle = C.ironLight; ctx.fillRect(cx - POT.w*0.13, POT.y + POT.h*0.14, POT.w*0.26, 3);
-    }
-  }
-  if(potions > 3){ ctx.fillStyle = C.text; ctx.font = 'bold 13px Georgia'; ctx.textAlign = 'left'; ctx.fillText('+' + (potions-3), POT.x + 3*(POT.w+6) + 2, POT.y + POT.h - 4); }
-
-  // seis espacos de poder ao lado da bola de mana
+  // seis espaços de poder ao lado da bola de mana
   for(let i=0;i<SKILLS.length;i++){
     const gx = i % SK.cols, gy = Math.floor(i / SK.cols);
     const x = SK.ox + gx*SK.cell, y = SK.oy + gy*SK.cell;
@@ -873,30 +1012,17 @@ function drawHUD(){
     ctx.fillText('' + (i+1), x+5, y+13);
   }
 
-  // mochila (canto de cima a direita) e baú (canto de cima a esquerda)
+  // ícones pequenos e sombrios no canto de cima à esquerda
   stoneBox(BAGBTN.x, BAGBTN.y, BAGBTN.s, BAGBTN.s); drawBagIcon(BAGBTN.x, BAGBTN.y, BAGBTN.s);
   stoneBox(STASHBTN.x, STASHBTN.y, STASHBTN.s, STASHBTN.s); drawChestIcon(STASHBTN.x, STASHBTN.y, STASHBTN.s);
 
-  // equipamento em uso
-  const s = EQHUD.s; let ex = EQHUD.x;
-  for(const sl of SLOTS){
-    stoneBox(ex, EQHUD.y, s, s);
-    if(equip[sl]) drawItemIcon(equip[sl], ex+3, EQHUD.y+3, s-6, s-6);
-    ex += s + 4;
-  }
-
-  ctx.fillStyle = C.text; ctx.font = '14px Georgia'; ctx.textAlign = 'center';
-  ctx.fillText('Monstros derrotados: ' + kills, W/2, 24);
+  drawMinimap();
 
   if(toast.t > 0){
     ctx.globalAlpha = Math.min(1, toast.t*2);
     ctx.fillStyle = C.text; ctx.font = 'bold 18px Georgia'; ctx.textAlign = 'center';
     ctx.fillText(toast.text, W/2, H*0.22);
     ctx.globalAlpha = 1;
-  }
-  if(kills === 0 && time < 25 && !player.dead){
-    ctx.fillStyle = 'rgba(230,233,238,0.75)'; ctx.font = '14px Georgia'; ctx.textAlign = 'center';
-    ctx.fillText('Segure e arraste para andar · Toque num poder e arraste para mirar', W/2, H*0.12);
   }
   if(selSkill >= 0 && !aimTouch){
     ctx.fillStyle = C.glow; ctx.font = 'bold 15px Georgia'; ctx.textAlign = 'center';
@@ -965,7 +1091,6 @@ function drawPanels(){
   ctx.fillStyle = 'rgba(0,0,0,0.4)'; ctx.fillRect(0, 0, W, H);
   const cs = INV.cell;
 
-  // mochila: equipamento em cima e grade embaixo
   drawPanelFrame(INV.bx, INV.by, INV.bw, INV.bh, 'Mochila');
   const cb = closeBtn();
   stoneBox(cb.x, cb.y, cb.w, cb.h);
@@ -1002,7 +1127,6 @@ function drawPanels(){
     ctx.fillText(lab, ab.x + ab.w/2, ab.y + ab.h/2 + 5);
   }
 
-  // baú com abas
   if(panel === 2){
     drawPanelFrame(INV.sx, INV.sy, INV.bw, INV.bh, 'Baú');
     for(let i=0;i<3;i++){
@@ -1017,7 +1141,6 @@ function drawPanels(){
     ctx.fillText('Cada aba guarda uma grade.', INV.sgx, fy + 32);
   }
 
-  // item sendo arrastado
   if(drag && drag.moved){
     const it = drag.it, w = it.w*cs, h = it.h*cs;
     ctx.globalAlpha = 0.85; drawItemIcon(it, drag.x - w/2, drag.y - h/2, w, h); ctx.globalAlpha = 1;
@@ -1042,12 +1165,15 @@ function frame(now){
   requestAnimationFrame(frame);
 }
 
-// ---------- Inicio ----------
+// ---------- Início ----------
 window.addEventListener('resize', resize);
 const vp = document.querySelector('meta[name=viewport]');
 if(vp) vp.setAttribute('content', 'width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover');
 glCv.style.height = '100dvh'; cv.style.height = '100dvh';
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 lantern.shadow.mapSize.set(512, 512);
+lantern.shadow.radius = 4;
+buildMinimapTex();
 resize();
 recalcStats(); player.hp = player.hpMax;
 startMonsters();
